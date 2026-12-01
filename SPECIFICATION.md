@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Project** | `il_macos` — native macOS client for [InterlinedList](https://interlinedlist.com) |
-| **Status** | Specification and delivery plan, v2 (incorporates owner decisions of 2026-11-30) |
+| **Status** | Specification and delivery plan, v3 (incorporates owner decisions of 2026-11-30). Development builds first; signing and the installer come after beta. |
 | **Date** | 2026-11-30 |
 | **Owner** | Adron Hall (CompositeCode) |
 | **Sources** | [interlinedlist.com/help](https://interlinedlist.com/help) (all 20 topics), [interlinedlist.com/developers](https://interlinedlist.com/developers), and the public OpenAPI 3.1 document at `https://interlinedlist.com/v1/openapi.json` (API 1.0.0) |
@@ -42,7 +42,7 @@ Build a native macOS application that gives InterlinedList members the same crea
 1. Feel like a Mac app, not a wrapped web page: sidebar navigation, toolbars, menus, keyboard shortcuts, multiple windows, drag and drop, Services, Quick Look, native text editing, system light/dark appearance.
 2. Never lose user work: autosave, offline drafts, conflict handling that mirrors the server's own rules (If-Match, `409 conflicts[]`, sync conflicts).
 3. Respect every server-side limit and plan rule and surface them before the user hits them, using `/v1/limits`, `/v1/me/plan` and `/v1/me/capabilities` rather than hard-coded numbers.
-4. Install with a standard `.pkg`; uninstall by dragging the app to the Trash.
+4. When the app is distributed (after beta), install with a standard `.pkg` downloaded from interlinedlist.com; uninstall by dragging the app to the Trash. Until then the app is built and run from source.
 
 ### 1.4 Non-goals
 
@@ -63,10 +63,10 @@ Build a native macOS application that gives InterlinedList members the same crea
 | API client | Request types and operations generated from `openapi.json` with **swift-openapi-generator** (Apple), wrapped by a hand-written `ILClient` facade. Response models are hand-written `Codable` types in `ILAPI/Models` until the API publishes response schemas. | The generator keeps request shapes in sync with the server; the facade adds auth, idempotency keys, ETag/If-Match, pagination and error mapping. Only 7 of 329 non-admin operations document their success response today (`gaps-in-api-docs.md`, G-2), so response models are written from recorded fixtures and swapped for generated ones as schemas appear. |
 | Local cache | SwiftData (one store per signed-in account) | Offline reading, fast launch, drafts that survive a crash. |
 | Secrets | Keychain (`kSecClassGenericPassword`, access group = app's own) | Device access and refresh tokens never touch disk in plain text or `UserDefaults`. |
-| Collaborative editing | **First release:** non-collaborative writes via `PUT /v1/documents/{id}/content` + If-Match. **Phase 5:** Yjs interop via the y-crdt (Yrs) Swift bindings against `GET /state` and `POST /updates` | The server stores documents as Yjs. Shipping live co-editing first would block the whole Documents feature on CRDT work; the first-release path is safe because the server merges Markdown writes into the Yjs doc. |
+| Collaborative editing | **First release:** non-collaborative writes via `PUT /v1/documents/{id}/content` + If-Match. **Phase 7:** Yjs interop via the y-crdt (Yrs) Swift bindings against `GET /state` and `POST /updates` | The server stores documents as Yjs. Shipping live co-editing first would block the whole Documents feature on CRDT work; the first-release path is safe because the server merges Markdown writes into the Yjs doc. |
 | Markdown rendering (read) | swift-markdown (Apple) → `AttributedString`, with a small HTML-free renderer | Messages, blog posts, bios and comments are lightweight Markdown. |
 | Packages | Swift Package Manager only | No CocoaPods/Carthage. |
-| Updates | Sparkle 2 (Phase 5), EdDSA-signed appcast, updates delivered as notarized, signed `.pkg` or app archive | Keeps auto-update without the App Store; Sparkle installs nothing outside the app bundle, so Trash-uninstall still works. |
+| Updates | Sparkle 2 (Phase 7, after the installer exists), EdDSA-signed appcast, updates delivered as notarized, signed `.pkg` or app archive | Keeps auto-update without the App Store; Sparkle installs nothing outside the app bundle, so Trash-uninstall still works. |
 
 ### 2.1 Identifiers
 
@@ -75,7 +75,7 @@ Build a native macOS application that gives InterlinedList members the same crea
 | Product name | InterlinedList |
 | Bundle ID | `com.compositecode.interlinedlist` |
 | URL scheme | `interlinedlist://` (used for push and notification deep links, checkout return and pasted share links) |
-| Universal links | `https://interlinedlist.com/@handle/…` opened in-app when possible (Phase 5; requires the site's `apple-app-site-association`, `gaps-in-api-docs.md` G-9) |
+| Universal links | `https://interlinedlist.com/@handle/…` opened in-app when possible (Phase 7; requires the site's `apple-app-site-association`, `gaps-in-api-docs.md` G-9) |
 | Keychain service | `com.compositecode.interlinedlist.auth` |
 | API `client_kind` | `macos` |
 | API `device_label` | `"InterlinedList for Mac on <Computer Name>"`, truncated to 80 chars |
@@ -127,7 +127,7 @@ il_macos/
       ILBlog/
       ILSettings/
       ILAuth/
-  Packaging/                 # pkg scripts, distribution.xml, component plist, notarization
+  Packaging/                 # added in Phase 6: pkg scripts, distribution.xml, component plist, notarization
   Tests/                     # unit, snapshot, UI tests
   SPECIFICATION.md
   decisions.md
@@ -333,7 +333,7 @@ List with preview and last-edited time. Open → composer. **Publish**, **Schedu
 
 ### 6.4 Scheduled (`GET /v1/me/scheduled`)
 
-Grouped by day in the user's time zone. Per item: **Change time…**, **Change cross-post accounts…** (`PATCH /v1/messages/{id}`), **Publish now** (`POST /v1/messages/{id}/publish-now`), **Cancel** → returns to Drafts (`POST /v1/messages/{id}/unschedule`). Slot meter at the top. Optional calendar presentation (Phase 5).
+Grouped by day in the user's time zone. Per item: **Change time…**, **Change cross-post accounts…** (`PATCH /v1/messages/{id}`), **Publish now** (`POST /v1/messages/{id}/publish-now`), **Cancel** → returns to Drafts (`POST /v1/messages/{id}/unschedule`). Slot meter at the top. Optional calendar presentation (Phase 7).
 
 ### 6.5 Message actions
 
@@ -429,7 +429,7 @@ Native editor built on `NSTextView` + TextKit 2 that stores **Markdown as the so
 
 **First-release save path:** `GET /v1/documents/{id}` (metadata + Markdown + ETag) → `PUT /v1/documents/{id}/content {markdown}` with `If-Match`. On `412`/`409`, fetch the server copy and show a side-by-side merge sheet (Keep mine / Take theirs / Merge manually). A changed ETag (from realtime, or from polling the document's metadata every 60 s while the window is open) triggers a "This document was changed by @x — Reload" bar when the user has no unsaved changes, and the merge sheet when they do.
 
-**Phase 5 live collaboration (after the first release):** load `GET /v1/documents/{id}/state` (binary Yjs), bind the TextKit buffer to a Y.Text via y-crdt, send `POST /v1/documents/{id}/updates` batches (≤ 256 KB), subscribe to `/doc/{id}` for others' updates and awareness (remote cursors and selections coloured per collaborator with name flags). Offline edits merge when reconnected, as on the web.
+**Phase 7 live collaboration (after the first release):** load `GET /v1/documents/{id}/state` (binary Yjs), bind the TextKit buffer to a Y.Text via y-crdt, send `POST /v1/documents/{id}/updates` batches (≤ 256 KB), subscribe to `/doc/{id}` for others' updates and awareness (remote cursors and selections coloured per collaborator with name flags). Offline edits merge when reconnected, as on the web.
 
 ### 7.4 Comments
 
@@ -711,7 +711,7 @@ Management lists for blocks, mutes and muted words live in Settings → Privacy 
 
 - With push on (Settings → Notifications), the Mac registers its APNs token (`POST /v1/me/devices`) and shows banners according to the user's channel matrix, pause and quiet hours, which the server applies.
 - Banners deep-link with `interlinedlist://` URLs to the same destinations as the inbox. DM banners support inline reply.
-- When push isn't available (G-7), the app shows local banners for new unread notifications it finds while running.
+- Until Phase 6 (development and beta builds aren't Developer ID–signed), and whenever push isn't available (G-7), the app shows local banners for new unread notifications it finds while running.
 
 ---
 
@@ -784,12 +784,12 @@ Sidebar-style settings window with the same nine sections as the website, in the
 ### 13.5 Notifications (`GET`/`PUT /v1/me/notification-preferences`)
 
 - Grid: every category (New follower, Follow request, Follow request approved, Reply, Mention, Digs, Pushes, Scheduled message published, Cross-post failed, Connected account needs attention, Something was shared with you, Share invitation, List row comment or mention, Document comment or mention, Mention in a list row, Mention in a document, Watched items changed, Direct message, Report status update, Account standing change) × channels **In-app**, **Push**, **Email** (Immediately / Daily digest / Off). Defaults match the help table; a **Restore defaults** button.
-- **Push notifications on this Mac:** toggle → request `UNUserNotificationCenter` authorisation → register APNs token (`POST /v1/me/devices`). Unregister on toggle off or sign-out.
+- **Push notifications on this Mac** (Phase 6; shown disabled with an explanation in beta builds): toggle → request `UNUserNotificationCenter` authorisation → register APNs token (`POST /v1/me/devices`). Unregister on toggle off or sign-out.
 - **Pause push notifications** for 1 h / 8 h / 24 h / until tomorrow.
 - **Quiet hours** start/end.
 - **Daily digest time**.
 
-> Banners while the app is in the background need the Push Notifications entitlement with a Developer ID provisioning profile (Section 15.3) and server support for macOS APNs tokens (`gaps-in-api-docs.md` G-7). The inbox itself is Section 11.
+> Banners while the app is in the background need the Push Notifications entitlement with a Developer ID provisioning profile (Section 15.3), so remote push arrives in Phase 6 with signing. During development and beta the app shows local banners while it's running. Remote push also needs server support for macOS APNs tokens (`gaps-in-api-docs.md` G-7). The inbox itself is Section 11.
 
 ### 13.6 Privacy & Safety (`PATCH /v1/me/settings` + safety endpoints)
 
@@ -860,7 +860,7 @@ Subscribing to a blog by email (`POST /v1/blog/subscribe`) is offered as one **S
 | `com.apple.security.files.downloads.read-write` | Saving export archives to Downloads by default. |
 | `com.apple.security.files.bookmarks.app-scope` | Later: document folder sync (7.13). |
 | `com.apple.security.device.camera` | Optional: Continuity Camera avatar capture. |
-| `com.apple.developer.aps-environment` (`production`) | Push notifications (requires a Developer ID provisioning profile). |
+| `com.apple.developer.aps-environment` (`production`) | Push notifications. Added in Phase 6, since it requires a Developer ID provisioning profile. |
 | `keychain-access-groups` | Own group only. |
 
 No `network.server`, no temporary exceptions, no Apple Events automation.
@@ -870,10 +870,14 @@ No `network.server`, no temporary exceptions, no Apple Events automation.
 - Tokens in Keychain; cache in the sandbox container (`~/Library/Containers/com.compositecode.interlinedlist/`).
 - Cache is encrypted at rest by FileVault/APFS; additionally, document and DM-adjacent content is never written to logs or crash reports.
 - Sign-out deletes that account's cache store and Keychain item.
-- No third-party analytics or crash SDKs in v1. Crash reports via Apple's standard mechanism only.
+- No third-party analytics or crash SDKs in 1.0. Crash reports via Apple's standard mechanism only.
 - Privacy manifest (`PrivacyInfo.xcprivacy`) declaring required-reason APIs (e.g. `UserDefaults`, file timestamps) — good practice outside the App Store too.
 
 ### 15.3 Code signing
+
+**Development and beta (Phases 0–5):** no Apple Developer ID signing. Xcode builds use **Sign to Run Locally** (ad-hoc), with App Sandbox and Hardened Runtime switched on from the start so nothing changes in behaviour when real signing arrives. Each developer and beta tester builds and runs the app from source in Xcode. Remote push isn't available in these builds.
+
+**Distribution (Phase 6):**
 
 - **Developer ID Application** certificate for the `.app`, **Developer ID Installer** certificate for the `.pkg` (team: CompositeCode's Apple Developer account).
 - Hardened Runtime on, no exceptions.
@@ -882,6 +886,8 @@ No `network.server`, no temporary exceptions, no Apple Events automation.
 ---
 
 ## 16. Distribution: `.pkg` installer and Trash uninstall
+
+> **Not part of the beta.** This section describes Phase 6, which starts once the app has run well in beta. The installer will be published on [interlinedlist.com](https://interlinedlist.com); the page and timing aren't decided yet (`decisions.md` D-20). Until then there is no signing, notarization or installer work.
 
 ### 16.1 Build pipeline
 
@@ -936,28 +942,31 @@ The app's **Settings → Account** offers **Sign out of all accounts and erase l
 ### 16.3 Versioning and updates
 
 - Semantic version `MAJOR.MINOR.PATCH` in `CFBundleShortVersionString`; monotonically increasing build number in `CFBundleVersion`.
-- Releases are GitHub Releases on `CompositeCode/il_macos` with the notarized `.pkg` and SHA-256.
-- Phase 5: Sparkle 2 appcast hosted on GitHub Pages/Releases; updates are EdDSA-signed and notarized.
+- During beta, versions are git tags on `CompositeCode/il_macos` (`v0.x.y-beta.n`) so testers can check out and build a known version.
+- From Phase 6, the notarized `.pkg` and its SHA-256 are published on interlinedlist.com (page to be decided).
+- Phase 7: Sparkle 2 appcast hosted alongside the installer on interlinedlist.com; updates are EdDSA-signed and notarized.
 
 ### 16.4 CI (GitHub Actions, macOS runner)
 
-- On PR: build, unit tests, snapshot tests, SwiftLint, OpenAPI drift check (fetch `openapi.json`, diff against the vendored copy, fail with a summary if endpoints used by the app changed).
-- On tag `v*`: archive, sign, `pkgbuild`/`productbuild`, notarize, staple, upload to the GitHub Release. Signing identities and the notary API key live in GitHub encrypted secrets and a temporary keychain.
+- On every push and PR, from Phase 0: unsigned build, unit tests, snapshot tests, SwiftLint, OpenAPI drift check (fetch `openapi.json`, diff against the vendored copy, fail with a summary if endpoints used by the app changed).
+- From Phase 6, on tag `v*` (non-beta): archive, sign, `pkgbuild`/`productbuild`, notarize, staple, and stage the `.pkg` for publishing on interlinedlist.com. Signing identities and the notary API key live in GitHub encrypted secrets and a temporary keychain.
 
 ---
 
 ## 17. Delivery plan
 
-Phases 0–4 make up the **first release (1.0)**. Each phase ends with a notarized `.pkg` built by CI, so every phase is installable and testable.
+The work runs in three stages: **build** the features (Phases 0–4), **run in beta** (Phase 5), then **sign, package and distribute** (Phase 6, which is 1.0). Phases 0–5 produce development builds from source only: no Apple signing, notarization or installer. Every phase ends with CI green and a tagged build that the team can check out and run.
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0 — Foundations** | Xcode project and packages, OpenAPI request generation and hand-written response models, `ILClient` (auth, refresh, errors, idempotency, ETags, pagination), Keychain, SwiftData cache, Outbox, CapabilityStore, `RealtimeTransport` with the polling implementation, sign-in / 2FA / sign-up / handle / verify email / forgot password, multiple accounts, main window and Settings window shells, signed and notarized `.pkg` from CI | A notarized `.pkg` installs on a clean Mac, signs in with 2FA, shows the user's handle, and uninstalls by dragging to the Trash |
+| **0 — Foundations** | Xcode project and packages, OpenAPI request generation and hand-written response models, `ILClient` (auth, refresh, errors, idempotency, ETags, pagination), Keychain, SwiftData cache, Outbox, CapabilityStore, `RealtimeTransport` with the polling implementation, sign-in / 2FA / sign-up / handle / verify email / forgot password, multiple accounts, main window and Settings window shells, unsigned CI build and tests on GitHub Actions | The app builds from a fresh clone with one Xcode build, runs locally, signs in with 2FA and shows the user's handle; CI is green |
 | **1 — Messages and People** | Section 6 (timelines, composer with media/alt text/tags/CW/schedule/cross-post targets, drafts, scheduled, threads, every message action, edit and history, delete with cross-posted copies, report, bookmarks, tags, search) and Section 10 (profiles, follow and requests, Explore, Who to follow, mute, block, report) | Section 19 Messages and People checklists pass against production |
 | **2 — Documents** | Section 7: browser, folders, templates, editor with toolbar and autosave (first-release save path), comments, versions, sharing and links, trash, export and print, publish / update / unpublish as a blog post, Create from a document | Section 19 Documents checklist; no data loss in offline and conflict tests |
 | **3 — Lists** | Section 8: overview modes, create (build / template / AI / CSV), fields and rule builder, grid editing at 50,000 rows, form, paste, import and export, row details / comments / history, conflict resolution, all five view kinds, folders, child lists, connections, sharing, watching, GitHub-backed lists, templates, duplicate, transfer, delete and restore | Section 19 Lists checklist; a 50,000-row list scrolls at 60 fps on an M1 and edits round-trip in < 300 ms p95 on broadband |
-| **4 — Direct messages, Notifications, Create from…, Blog, Settings** | Section 9, Section 11 (inbox, plus push banners once G-7 is confirmed; local banners otherwise), Section 12, Section 14, and all of Section 13 (Profile → Data, with Integrations view-only) | Section 19 checklists for these areas; VoiceOver and keyboard-only pass over the whole app; **1.0 released** as a GitHub Release |
-| **5 — After 1.0** | WebSocket realtime once G-1 is answered (live timeline, typing indicators and live Seen in DMs, live list rows), live document co-editing with cursors (Yjs via y-crdt), Sparkle auto-updates, universal links (G-9), Quick Look and Services, opt-in Spotlight indexing of own documents and lists, localisation | Two Macs co-edit a document with no divergence; update from 1.0 → 1.x via Sparkle keeps Trash uninstall working |
+| **4 — Direct messages, Notifications, Create from…, Blog, Settings** | Section 9, Section 11 (inbox and local banners), Section 12, Section 14, and all of Section 13 (Profile → Data, with Integrations view-only) | Section 19 checklists for every area; **feature-complete beta** tagged `v0.9.0-beta.1` |
+| **5 — Beta operation** | The team uses the app daily against production, built from source. Fix bugs, tune performance, VoiceOver and keyboard-only audit, polish menus and shortcuts, check memory and battery use, cover new API behaviour as the core team answers `gaps-in-api-docs.md`. Issues tracked in GitHub Issues on this repo. | The owner judges the beta stable for daily use; no open data-loss or crash bugs; accessibility audit passes |
+| **6 — Sign, package and distribute (1.0)** | Apple Developer ID signing, Developer ID provisioning profile, remote push notifications (G-7), notarization, the `.pkg` installer (Section 16), Trash-uninstall verification on a clean Mac, release CI job, and publishing the installer on interlinedlist.com | A notarized `.pkg` downloaded from interlinedlist.com installs on a clean Mac, runs, and uninstalls by dragging to the Trash; **1.0 released** |
+| **7 — After 1.0** | WebSocket realtime once G-1 is answered (live timeline, typing indicators and live Seen in DMs, live list rows), live document co-editing with cursors (Yjs via y-crdt), Sparkle auto-updates, universal links (G-9), Quick Look and Services, opt-in Spotlight indexing of own documents and lists, localisation | Two Macs co-edit a document with no divergence; update from 1.0 → 1.x via Sparkle keeps Trash uninstall working |
 | **Later** | Desktop folder sync for documents (7.13), widgets, Shortcuts / App Intents ("Post a message", "Add row to list") | — |
 
 ### 17.1 Risks
@@ -966,8 +975,8 @@ Phases 0–4 make up the **first release (1.0)**. Each phase ends with a notariz
 |---|---|
 | Realtime transport undocumented (G-1) | Polling implementation behind `RealtimeTransport` ships in 1.0; nothing in 1.0 is blocked. DM typing and live Seen wait for G-1. |
 | Success responses undocumented for most operations (G-2) | Hand-written response models from recorded fixtures, contract tests against production, and an OpenAPI drift check in CI. |
-| y-crdt Swift bindings maturity and matching the web editor's Markdown ↔ Y.Text mapping | Live co-editing is post-1.0; spike it early in Phase 5. The 1.0 save path relies on the server merging Markdown into the Yjs document. |
-| macOS push for a Developer ID app (G-7) | Local banners while the app runs if server-side APNs support for macOS isn't ready. |
+| y-crdt Swift bindings maturity and matching the web editor's Markdown ↔ Y.Text mapping | Live co-editing is post-1.0; spike it early in Phase 7. The 1.0 save path relies on the server merging Markdown into the Yjs document. |
+| macOS push for a Developer ID app (G-7) | Local banners while the app runs through beta; remote push is added with signing in Phase 6. |
 | Grid performance at 50,000 rows | `NSTableView` with server-side filter/sort and paged loading; performance tests in CI on Apple silicon. |
 
 Open questions and pending decisions are tracked in [`decisions.md`](decisions.md); API documentation gaps in [`gaps-in-api-docs.md`](gaps-in-api-docs.md).
@@ -982,7 +991,7 @@ Open questions and pending decisions are tracked in [`decisions.md`](decisions.m
 - **Snapshot tests:** key views in light/dark, Free/Standard, restricted standing, unverified email.
 - **Performance:** 50k-row list load and scroll, 2 MB document open and typing latency (< 16 ms per keystroke), timeline with 1,000 messages.
 - **Accessibility:** VoiceOver labels for every control and media alt text, full keyboard operation, Dynamic Type–style text size scaling, Increase Contrast, Reduce Motion.
-- **Packaging test:** on a clean macOS 15 VM — install the `.pkg`, launch, sign in, quit, drag to Trash, confirm no running processes, no LaunchAgents, nothing under `/Library` or `~/Library/LaunchAgents`.
+- **Packaging test (Phase 6):** on a clean macOS 15 VM — install the `.pkg`, launch, sign in, quit, drag to Trash, confirm no running processes, no LaunchAgents, nothing under `/Library` or `~/Library/LaunchAgents`.
 
 ---
 
@@ -992,7 +1001,7 @@ A feature is complete when every website capability below exists in the app. Eac
 
 **Messages** — compose with Markdown, links, @mentions, #tags, extra tags (≤ 10), images (≤ 8) or video (1) with alt text, visibility (Public/Followers/Only me), length counter with per-user limit and per-network limit, auto-thread preview, schedule, content warning, cross-post targets, drafts (autosave, edit, publish, delete), scheduled (change time, change targets, publish now, cancel → draft), timeline tabs (Following/Everything/Mine/Followers), show-replies preference, follow hashtag, reply, nested threads (6 levels + continue), dig/undo, push/unpush, push & comment, bookmark, copy link, copy embed code, edit (text/CW/visibility narrowing) with edited badge and history, edit cross-posted copies where supported, delete (always deletes cross-posted copies) with failed-delete retry, report (6 reasons + details, re-report updates), posting rate limits, create list from message.
 
-**Documents** — tabs My documents/Shared with me/Trash, search title+content, new document (title, folder, visibility, start from blank/template), Free limit 5, WYSIWYG Markdown with full toolbar + undo/redo, images by paste/drag/insert, autosave with Saving/Saved/Not saved, real-time co-editing with cursors (Phase 5, after 1.0), comments (quote selection, reply, resolve/reopen, show resolved), versions (automatic, named, view, restore), folders (new, nested, ≤ 80 chars, move, rename, share, export zip, delete), trash + restore, `_templates` + add default templates, visibility (Private/Link/Public), share by handle/email with Viewer/Commenter/Editor/Manager, share links with expiry and password, folder sharing, export Markdown/HTML, print/PDF, publish/update/unpublish as blog post, create from document/selection.
+**Documents** — tabs My documents/Shared with me/Trash, search title+content, new document (title, folder, visibility, start from blank/template), Free limit 5, WYSIWYG Markdown with full toolbar + undo/redo, images by paste/drag/insert, autosave with Saving/Saved/Not saved, real-time co-editing with cursors (Phase 7, after 1.0), comments (quote selection, reply, resolve/reopen, show resolved), versions (automatic, named, view, restore), folders (new, nested, ≤ 80 chars, move, rename, share, export zip, delete), trash + restore, `_templates` + add default templates, visibility (Private/Link/Public), share by handle/email with Viewer/Commenter/Editor/Manager, share links with expiry and password, folder sharing, export Markdown/HTML, print/PDF, publish/update/unpublish as blog post, create from document/selection.
 
 **Lists** — filters My/Shared/Watching/Deleted/All, overview as Cards/Data grid/Tree/Entity diagram, new list via Build fields/From a template/Describe it (AI), title/description/visibility/folder/parent, import CSV, Free limit 1, fields (add/edit/reorder/archive/restore; label, type, required, hidden, placeholder, help text, default, validation, conditional visibility), non-destructive type change with Check rows, 21 field types, rows by cell editing/arrow keys/Alt+↑↓/form with Add another/paste TSV with undo/CSV import all-or-nothing, row details/comments with @mentions/history with restore, edit conflict resolution (mine/theirs/merge), live changes, views Table/Kanban/Calendar/Gallery/Tree with filters/sort/hidden fields/grouping, shared vs personal views, fork, my default/default for everyone, folders (≤ 80 chars, unique, delete moves up), child lists with breadcrumbs, connections, settings, duplicate, save as template, transfer ownership, delete/restore, share roles + links + revoke + folder sharing, public page + RSS, watch, GitHub-backed lists with refresh, export CSV/JSON/Markdown, 50,000-row limit, 200-field limit.
 
