@@ -1,12 +1,14 @@
-# Gaps in the InterlinedList API documentation
+# il_macos: gaps in the InterlinedList API documentation
 
+**Written from the perspective of the `il_macos` project** (the native macOS client for InterlinedList, https://github.com/CompositeCode/il_macos)
 **For:** the InterlinedList API/core team
-**From:** the `il_macos` project (native macOS client)
 **Reviewed:** `https://interlinedlist.com/v1/openapi.json` (OpenAPI 3.1.0, API 1.0.0), `https://interlinedlist.com/developers` and `https://interlinedlist.com/help`, on 2026-11-30
 
-The macOS app is built only on the public REST API. These are the places where the published documentation doesn't say enough for a native client to implement a feature reliably. Each item lists what's missing, what the app needs, and what the app does until it's answered. The IDs (G-1, G-2, …) are referenced from `SPECIFICATION.md`.
+> **Perspective.** This document is written by and for the `il_macos` project. Every gap, priority and "blocks" entry below reflects what a native macOS client built only on the public REST API needs. It is not a general review of the API, and other clients (web, CLI, sync tools) may rate these gaps differently or not need them at all. Where an item says "the app", it means the `il_macos` app.
 
-| ID | Gap | Priority | Blocks |
+Each item lists what's missing from the published documentation, what `il_macos` needs, and what `il_macos` does until it's answered. The IDs (G-1, G-2, …) are referenced from the project's `SPECIFICATION.md`.
+
+| ID | Gap | Priority for il_macos | What it blocks in il_macos |
 |---|---|---|---|
 | G-1 | Realtime connection is undocumented | **High** | Live updates everywhere; DM typing and Seen |
 | G-2 | Success response bodies are undocumented for almost every operation | **High** | Type-safe client generation |
@@ -40,9 +42,9 @@ The macOS app is built only on the public REST API. These are the places where t
    - `link_preview.ready`
 6. Heartbeat/ping expectations, reconnect guidance, and whether missed events can be replayed (a "since" cursor) after a reconnect.
 
-**What the app needs:** all of the above, ideally as an AsyncAPI document or a section on the Developers page.
+**What il_macos needs:** all of the above, ideally as an AsyncAPI document or a section on the Developers page.
 
-**Until then:** the app polls (timeline updates, unread counts, DM `?after=`, document ETags, list rows) every 60 s, or every 10 s in an open conversation. DM typing indicators and live Seen receipts are left out. Live document co-editing (post-1.0) can't start without this.
+**il_macos workaround until then:** the app polls (timeline updates, unread counts, DM `?after=`, document ETags, list rows) every 60 s, or every 10 s in an open conversation. DM typing indicators and live Seen receipts are left out. Live document co-editing (post-1.0) can't start without this.
 
 ## G-2 — Success response bodies are undocumented (high)
 
@@ -50,9 +52,9 @@ The macOS app is built only on the public REST API. These are the places where t
 
 **What's missing:** response schemas for every operation, preferably as named reusable components, including envelope wrappers (the Developers page mentions "one envelope … and cursor pagination", but the envelope shape isn't in the spec).
 
-**Highest priority for the app:** `/v1/auth/*`, `/v1/me`, `/v1/me/capabilities` (partly documented), `/v1/me/plan`, `/v1/me/settings`, `/v1/timeline`, `/v1/messages/{id}`, `/v1/messages/{id}/thread`, `/v1/lists/{id}?expand=…`, `/v1/lists/{id}/rows`, `/v1/documents/{id}`, `/v1/documents/tree`, `/v1/{lists|documents}/{id}/access`, `/v1/notifications`, `/v1/dm/conversations`, `/v1/dm/conversations/{id}/messages`, `/v1/media/{id}`, `/v1/integrations`.
+**Highest priority for il_macos:** `/v1/auth/*`, `/v1/me`, `/v1/me/capabilities` (partly documented), `/v1/me/plan`, `/v1/me/settings`, `/v1/timeline`, `/v1/messages/{id}`, `/v1/messages/{id}/thread`, `/v1/lists/{id}?expand=…`, `/v1/lists/{id}/rows`, `/v1/documents/{id}`, `/v1/documents/tree`, `/v1/{lists|documents}/{id}/access`, `/v1/notifications`, `/v1/dm/conversations`, `/v1/dm/conversations/{id}/messages`, `/v1/media/{id}`, `/v1/integrations`.
 
-**Until then:** the app writes response models by hand from recorded responses and runs contract tests against production to catch drift.
+**il_macos workaround until then:** the app writes response models by hand from recorded responses and runs contract tests against production to catch drift.
 
 ## G-3 — Deleting cross-posted copies: help and API disagree (medium)
 
@@ -60,7 +62,7 @@ The macOS app is built only on the public REST API. These are the places where t
 - **Help → Cross-posting:** Delete is "If you opt in" for every network.
 - **API `DELETE /v1/messages/{id}`:** "Delete (soft); cross-posted copies are always deleted too."
 
-**Product decision (project owner, 2026-11-30):** deleting a message on InterlinedList also deletes its cross-posted copies. The API already behaves this way; the help pages need updating to match. The app follows the API.
+**Product decision (il_macos project owner, 2026-11-30):** deleting a message on InterlinedList also deletes its cross-posted copies. The API already behaves this way; the help pages need updating to match. `il_macos` follows the API.
 
 ## G-4 — Auth token responses and lifetimes (high)
 
@@ -84,7 +86,7 @@ The macOS app is built only on the public REST API. These are the places where t
 
 ## G-6 — DM "delete for everyone" (low)
 
-`DELETE /v1/dm/messages/{id}` documents `?for=everyone` "by the sender within 15 m". The help page only describes **Delete for me**. Please confirm whether delete-for-everyone is a supported user feature. The app leaves it out until it is.
+`DELETE /v1/dm/messages/{id}` documents `?for=everyone` "by the sender within 15 m". The help page only describes **Delete for me**. Please confirm whether delete-for-everyone is a supported user feature. `il_macos` leaves it out until it is.
 
 ## G-7 — Push device registration (medium)
 
@@ -94,7 +96,7 @@ The macOS app is built only on the public REST API. These are the places where t
 2. Whether macOS APNs tokens from a Developer ID–signed app (bundle ID `com.compositecode.interlinedlist`) are supported, and what the project needs to supply (APNs key/team ID, topic).
 3. The notification payload format, including the fields the app should use to deep-link (object type and ID).
 
-**Until then:** the app shows local banners only while it's running.
+**il_macos workaround until then:** the app shows local banners only while it's running.
 
 ## G-8 — Pagination, rate-limit and caching headers (medium)
 
@@ -105,6 +107,6 @@ The macOS app is built only on the public REST API. These are the places where t
 
 ## G-9 — Deep links (low)
 
-1. The URL format of share links (what `/v1/shared/{token}` corresponds to on the web) and of email invites (`/v1/invites/{token}`), so the app can recognise pasted links.
-2. The embed snippet behind **Copy embed code**, so the app produces the same code as the website.
-3. Whether `interlinedlist.com` will publish an `apple-app-site-association` file so `https://interlinedlist.com/@handle/…`, share links, invite links and email-verification links can open in the Mac app (universal links). The app's bundle ID will be `com.compositecode.interlinedlist`.
+1. The URL format of share links (what `/v1/shared/{token}` corresponds to on the web) and of email invites (`/v1/invites/{token}`), so `il_macos` can recognise pasted links.
+2. The embed snippet behind **Copy embed code**, so `il_macos` produces the same code as the website.
+3. Whether `interlinedlist.com` will publish an `apple-app-site-association` file so `https://interlinedlist.com/@handle/…`, share links, invite links and email-verification links can open in the Mac app (universal links). The `il_macos` bundle ID will be `com.compositecode.interlinedlist`.
