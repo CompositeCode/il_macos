@@ -11,4 +11,8 @@ See [SPECIFICATION.md](SPECIFICATION.md) for the full application specification 
 Specification and plan complete. Implementation starts with Phase 0 (foundations, sign-in, unsigned CI build).
 
 - [decisions.md](decisions.md): decisions made and questions still open
-- [gaps-in-api-docs.md](gaps-in-api-docs.md): API documentation gaps to pass to the InterlinedList API/core team
+- [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md): API documentation gaps to pass to the InterlinedList API/core team
+
+## InterlinedList API status
+
+The API and feature gaps this app reported are consolidated, with the other native apps', in [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md) (old gap IDs are mapped in its Appendix A). The developer documentation that answers them is summarised for each app in [new-docs-for-apps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/new-docs-for-apps.md).
