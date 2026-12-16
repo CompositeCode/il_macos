@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | **Project** | `il_macos` — native macOS client for [InterlinedList](https://interlinedlist.com) |
-| **Status** | Specification and delivery plan, v4: owner decisions of 2026-11-30 and the core team's API contract for native apps of 2026-12-05. Development builds first; signing and the installer come after beta. |
-| **Date** | 2026-11-30, updated 2026-12-06 |
+| **Status** | Specification and delivery plan, v5: owner decisions of 2026-11-30, the core team's API contract (deployed 2026-12-06), and the website changes of 2026-12-07/08 (Organizations, Send to…, AI writing features). Development builds first; signing and the installer come after beta. |
+| **Date** | 2026-11-30, updated 2026-12-15 |
 | **Owner** | Adron Hall (CompositeCode) |
 | **Sources** | [interlinedlist.com/help](https://interlinedlist.com/help) (all 20 topics), [interlinedlist.com/developers](https://interlinedlist.com/developers), `https://interlinedlist.com/v1/openapi.json`, and the core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/docs/api-contract-for-native-apps/new-docs-for-apps.md) with the contracts and guides it describes: `openapi.json` (typed responses), `asyncapi.json` (realtime), `doc-schema.json` (collaborative documents) and the Conventions, Errors, Realtime, Collaborative documents, Links and embeds, and Building a native app guides |
 | **Companion files** | [`decisions.md`](decisions.md) — decisions made and questions still open · [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md) — API documentation gaps for the InterlinedList API/core team |
-| **Docs status** | The contract and guides are on the `docs/api-contract-for-native-apps` branch of `interlinedlist_v2` and go live when that PR is deployed. As of 2026-12-06 production still serves the old `openapi.json` (no response schemas), and `/v1/asyncapi.json`, `/v1/doc-schema.json` and the new guides return 404 (Section 17.2, A-1). |
+| **Docs status** | Live in production since 2026-12-06: `/v1/openapi.json` (typed, 244 shared models), `/v1/asyncapi.json`, `/v1/doc-schema.json` and the Developers guides and changelog. The app generates from the production documents; the changelog is checked at the start of each phase. |
 
 ---
 
@@ -20,10 +20,12 @@ Build a native macOS application that gives InterlinedList members the same crea
 
 | Area | Level of support |
 |---|---|
-| Messages | Full parity: compose, reply, quote, push, dig, bookmark, schedule, drafts, edit (with history), delete, report, cross-post, media, timelines, threads, tags |
+| Messages | Full parity: compose, reply, quote, push, dig, bookmark, schedule, drafts, edit (with history), delete, report, cross-post, media, timelines (including the Org tab), threads, tags, multi-select |
 | Documents | Full parity: create (blank or template), Markdown editing with toolbar, autosave, folders, trash, templates, versions, comments, sharing, export, publish to blog |
 | Lists | Full parity: create (build / template / AI / CSV), fields and schema, rows (grid, form, paste, import), row details/comments/history, conflict resolution, views (Table, Kanban, Calendar, Gallery, Tree), folders, child lists, connections, sharing, watching, GitHub-backed lists, export, templates, duplicate, transfer, delete/restore |
-| Create from… | Full parity across messages, lists, documents and selections |
+| Send to… | Full parity: send messages, a thread, a tag, lists, rows, a document or a selection to a new list, document or message draft, or **add them to an existing list or document**; copy or live embed; field mapping; tags; Enhance with AI; Undo; drag and drop (Section 12) |
+| Organizations | Full parity, subject to `decisions.md` D-24: organizations page with Feed, Lists, Documents, Members and Settings; org visibility and org sharing everywhere; invitations and roles; org LinkedIn page assignments are view-only (Section 10.5) |
+| AI (Standard) | Full parity, subject to D-25: list field suggestions, composer writing assistant, message and article series, Powered documents, alt-text suggestions, Enhance with AI in Send to… |
 | Direct messages | Full parity: one-to-one and group conversations (≤ 32 people), Markdown, images, replies, reactions, typing and Seen, edit (15 min), delete for me / trash / restore, rename, mute, leave, report |
 | People | Full parity: profiles and their tabs, follow / request / unfollow, follow requests, followers / following / mutuals, Who to follow, Explore, people search, mute, block, report |
 | Notifications | Full parity: inbox with every category, read / unread / archive, mark all read, unread badge, macOS banners via push |
@@ -61,13 +63,13 @@ Build a native macOS application that gives InterlinedList members the same crea
 | Language | Swift 6, strict concurrency | Data-race safety for a heavily async networking app. |
 | UI | SwiftUI first; AppKit via `NSViewRepresentable` for the Markdown editor (`NSTextView` / TextKit 2) and the high-volume list data grid (`NSTableView`) | SwiftUI `Table` is fine for views up to a few thousand rows; list rows go up to 50,000 and need cell-level editing, arrow-key navigation, Alt+↑/↓ row moves and paste. |
 | Networking | `URLSession` + `async/await`; `URLSessionWebSocketTask` for realtime (AWS AppSync Events WebSocket protocol, Section 3.3) | No third-party HTTP or AWS SDK needed; the Realtime guide confirms any WebSocket library works. |
-| API client | Requests **and responses** generated from `openapi.json` with **swift-openapi-generator** (Apple), using the stable `operationId`s and the shared models in `components.schemas`, wrapped by a hand-written `ILClient` facade. Decoding ignores unknown fields, since additive changes are allowed within `/v1`. | The contract now declares every client-facing operation's success response, its error responses (401, 403, 409, 422, 428, 429) and its headers, and the core team's CI checks the schemas against real responses. The facade adds auth, refresh, idempotency keys, ETags, pagination and error mapping. Until the contract is deployed (A-1), generate from a vendored snapshot of the branch's `openapi.json`. |
+| API client | Requests **and responses** generated from `openapi.json` with **swift-openapi-generator** (Apple), using the stable `operationId`s and the shared models in `components.schemas`, wrapped by a hand-written `ILClient` facade. Decoding ignores unknown fields, since additive changes are allowed within `/v1`. | The contract now declares every client-facing operation's success response, its error responses (401, 403, 409, 422, 428, 429) and its headers, and the core team's CI checks the schemas against real responses. The facade adds auth, refresh, idempotency keys, ETags, pagination and error mapping. The contract is vendored into `ILAPI` and re-synced from production at the start of each phase (CI fails if operations or events the app uses change). |
 | Local cache | SwiftData (one store per signed-in account) | Offline reading, fast launch, drafts that survive a crash. |
 | Secrets | Keychain (`kSecClassGenericPassword`, access group = app's own) | Device access and refresh tokens never touch disk in plain text or `UserDefaults`. |
-| Collaborative editing | **First release:** Markdown writes via `PUT /v1/documents/{id}/content` + `If-Match`, with a guard against overwriting live edits (7.3). **Phase 7:** Yjs interop via the y-crdt (Yrs) Swift bindings, building the y-prosemirror tree described by `/v1/doc-schema.json` | The server stores documents as Yjs (`XmlFragment 'default'`, v1 update encoding). The Collaborative documents guide now documents everything co-editing needs; `decisions.md` D-2 keeps it after 1.0 and D-22 asks whether to bring it forward because of the overwrite issue in 7.3. |
+| Collaborative editing | **Recommended (D-22):** live co-editing from the first release through the y-crdt (Yrs) Swift bindings, building the y-prosemirror tree described by `/v1/doc-schema.json`, with Markdown writes only for new documents. De-risked by spike S-1 in Phase 0. | The server stores documents as Yjs (`XmlFragment 'default'`, v1 update encoding). Markdown writes can overwrite live web edits (A-9) and documents now carry live embeds, so editing through Yjs is the only path that can't lose other people's work (7.3). |
 | Markdown rendering (read) | swift-markdown (Apple) → `AttributedString`, with a small HTML-free renderer | Messages, blog posts, bios and comments are lightweight Markdown. |
 | Packages | Swift Package Manager only | No CocoaPods/Carthage. |
-| Updates | Sparkle 2 (Phase 7, after the installer exists), EdDSA-signed appcast, updates delivered as notarized, signed `.pkg` or app archive | Keeps auto-update without the App Store; Sparkle installs nothing outside the app bundle, so Trash-uninstall still works. |
+| Updates | Sparkle 2 (Phase 9, after the installer exists), EdDSA-signed appcast, updates delivered as notarized, signed `.pkg` or app archive | Keeps auto-update without the App Store; Sparkle installs nothing outside the app bundle, so Trash-uninstall still works. |
 
 ### 2.1 Identifiers
 
@@ -76,7 +78,7 @@ Build a native macOS application that gives InterlinedList members the same crea
 | Product name | InterlinedList |
 | Bundle ID | `com.compositecode.interlinedlist` — **reopened**: the core team's APNs issue (#548) recommends one `com.interlinedlist.*` prefix shared with the iOS app (`com.interlinedlist.ios`) in a single Apple team. See `decisions.md` D-21. |
 | URL scheme | `interlinedlist://` (reserved; `interlinedlist://oauth/{provider}` is the standard `return_to` if account linking ever moves into the app). In-app navigation from notifications, pushes and pasted links uses the object's `route` or its `https://interlinedlist.com` URL, matched against the Links guide's URL patterns (Section 4.4). |
-| Universal links | `https://interlinedlist.com/…` links opened in the app (Phase 7; needs the site to serve `apple-app-site-association`, core team issue #549, Section 17.2 A-3) |
+| Universal links | `https://interlinedlist.com/…` links opened in the app (Phase 9; needs the site to serve `apple-app-site-association`, core team issue #549, Section 17.6 A-3) |
 | Keychain service | `com.compositecode.interlinedlist.auth` |
 | API `client_kind` | `macos` |
 | API `device_label` | `"InterlinedList for Mac on <Computer Name>"`, truncated to 80 chars (accepted but not stored or shown by the server yet; Sessions shows devices by `client_kind`) |
@@ -116,25 +118,27 @@ il_macos/
     ILAPI/                   # vendored openapi.json, asyncapi.json, doc-schema.json; swift-openapi-generator plugin (requests and responses)
     ILCore/                  # ILClient facade, auth, token refresh, errors, pagination, idempotency, realtime
     ILPersistence/           # SwiftData models, cache policies, outbox
+    ILAI/                    # AI service: preview, streaming, generations fallback, confirm, quota
     ILDesign/                # shared components: Markdown renderer, avatar, badges, limit meters, share sheet
     Features/
       ILMessages/
       ILDocuments/
       ILLists/
-      ILCreateFrom/
+      ILSendTo/
+      ILOrganizations/
       ILDirectMessages/
       ILPeople/
       ILNotifications/
       ILBlog/
       ILSettings/
       ILAuth/
-  Packaging/                 # added in Phase 6: pkg scripts, distribution.xml, component plist, notarization
+  Packaging/                 # added in Phase 8: pkg scripts, distribution.xml, component plist, notarization
   Tests/                     # unit, snapshot, UI tests
   SPECIFICATION.md
   decisions.md
 ```
 
-Each feature module depends on `ILCore`, `ILPersistence` and `ILDesign`, never on another feature module. Cross-feature navigation (for example, a message that links to a list) goes through an `AppRouter` value type in the App target.
+Each feature module depends on `ILCore`, `ILPersistence`, `ILAI` and `ILDesign`, never on another feature module; Send to… reaches messages, lists and documents through `AppRouter` and protocol-based object loaders, not by importing their modules. Cross-feature navigation (for example, a message that links to a list) goes through an `AppRouter` value type in the App target.
 
 ### 3.2 API client rules (`ILCore`)
 
@@ -147,9 +151,9 @@ All requests go through `ILClient`, which enforces:
 | Token refresh | Access tokens (`ilt_…`) last 30 days (`expires_at`); refresh tokens (`ilr_…`) work **once**; refreshing can continue for 90 days from the original sign-in, then the person signs in again. Refresh a day before `expires_at` and on `401 unauthenticated`. Exactly one refresh runs per account at a time (actor-isolated), and the new pair is written to the Keychain **before** it is used, because refreshing ends the old access token immediately. If a refresh itself returns `401 unauthenticated`, first check whether another task already stored a newer pair; only then ask the person to sign in. Cached data is kept until the person signs out. |
 | Idempotency | Send a UUID `Idempotency-Key` on every `POST` that might be retried; it's required on `POST /v1/messages`, `rows:batch`, DM send and `POST /v1/exports`. Keys are remembered for 24 hours, so **reuse the same key on any retry** of the same user action. |
 | Concurrency control | ETags are weak (`W/"{version}"`). Send `If-Match` with the row ETag on row PATCHes, the list schema ETag (`W/"{schema_version}"`) on field writes, and the document `version` ETag on `PUT /documents/{id}/content` (required there; missing → `428`). A stale `If-Match` returns `409 version_conflict` with details: rows give `details.conflicts[]` (`{key, base, mine, theirs}`) and `details.current`; documents give `details.current_version`. |
-| Errors | Decode the `{error: {code, message, details}}` envelope into `ILError`, driven by the Errors guide's code catalogue. `message` is English and safe to show. Validation errors carry `details.fields`, mapped back to the offending control or cell. Key handling: `401 unauthenticated` → refresh; `401 subscription_required` → access has ended, sign that account out; `401 platform_session_required` (account endpoints only) → ask the person to sign in again while everything else keeps working; `403 plan_required` → upgrade prompt, never sign out; `403 reauthentication_required` → step-up; `409 version_conflict` → conflict UI; `409 media_not_ready` → wait for the media; `429` → back off by `Retry-After`. |
+| Errors | Decode the `{error: {code, message, details}}` envelope into `ILError`, driven by the Errors guide's code catalogue. `message` is English and safe to show. Validation errors carry `details.fields`, mapped back to the offending control or cell. Key handling: `401 unauthenticated` → refresh; `401 subscription_required` → access has ended, sign that account out; `401 platform_session_required` (account endpoints only) → ask the person to sign in again while everything else keeps working (SubstratalApps ends that session after 30 days unused or 90 days in all); `403 plan_required` → upgrade prompt, never sign out; `403 reauthentication_required` → step-up; `409 version_conflict` → conflict UI; `409 media_not_ready` → wait for the media; `429` → back off by `Retry-After`. |
 | Pagination | Collections are `{data, page: {next_cursor, has_more, total?}}` with `limit` ≤ 100 and an opaque `cursor` (exceptions are listed in the Conventions guide; document sync uses `next_since`). Only send cursors the server returned. Exposed to view models as `AsyncSequence` pages. |
-| Step-up | Operations marked `x-step-up` (creating API tokens or webhooks, adding another two-factor method, deleting the account) answer `403 reauthentication_required`. Ask for a **two-factor code or recovery code** (not a password), call `POST /v1/auth/reauthenticate {code | recovery_code}`, which opens a 10-minute window, and replay the request once. An account without two-factor gets `409 mfa_not_enabled`: explain that the action needs two-factor and offer **Set up authenticator app**. 5 failures in 15 minutes → `429 too_many_attempts`. |
+| Step-up | Operations marked `x-step-up` (creating API tokens or webhooks, adding another two-factor method, deleting the account) answer `403 reauthentication_required`. Ask for a **two-factor code, recovery code or passkey** (there is no password step-up), call `POST /v1/auth/reauthenticate` with exactly one of `{code}`, `{recovery_code}` or `{passkey}` (a WebAuthn assertion via `ASAuthorizationPlatformPublicKeyCredentialProvider`), which opens a 10-minute window, and replay the request once. An account without two-factor gets `409 mfa_not_enabled`: explain that the action needs two-factor and offer **Set up authenticator app**. 5 failures in 15 minutes → `429 too_many_attempts`. |
 | Rate limits | Per-minute classes (read 300, write 60, media 10, search 30, report 10, auth 10, doc 1,200), marked per operation by `x-rate-class`. Honour `RateLimit-*` headers and `Retry-After` on 429; debounce search and autocomplete. |
 | User-Agent | `InterlinedList-macOS/<version> (<build>; macOS <version>)`. |
 | Offline | Reads fall back to cache with a "Offline — showing saved copy" banner. Writes that are safe to defer (drafts, document content, row edits) go to the **Outbox** (3.4); everything else shows an inline error with Retry. |
@@ -166,7 +170,7 @@ InterlinedList pushes live updates over **AWS AppSync Events**. The contract is 
 5. **Reconnect** with backoff from 0.5 s doubling to 30 s with jitter, and stop after a few failed handshakes. Close and reconnect at once after **sleep/wake** and **network changes** (`NWPathMonitor`), without waiting for the keep-alive timeout.
 6. **Events are hints.** Parse the `event` JSON string to `{type, id?, data?}`, ignore unknown types, and re-fetch over REST: `notification.created`, `notification.unread_count`, `dm.unread_count`, `session.revoked`, `access.lapsed`, `capabilities.changed`, `devices.changed`, `media.ready`/`media.failed`, `syndication.updated`, `export.ready`, `import.done`, `link_preview.ready`, `ai.delta`/`ai.done`/`ai.error`/`ai.applied` (on `user`); `timeline.new` (on `feed`); `reply.created`, `counts.updated`, `message.external_counts`, `message.link_card` (on `msg/{id}`); `dm.message.created/updated/deleted`, `dm.reaction`, `dm.read`, `dm.typing` (on `dm/{id}`); `row.created/updated/deleted/moved`, `schema.changed`, `view.changed`, `list.synced`/`list.sync_failed`, `presence` (on `list/{id}`); `doc.update`, `doc.version_created`, `awareness` (on `doc/{id}`).
 7. **Catch up** over REST after every connect and reconnect and when the app becomes active: `GET /v1/timeline/updates?since=`, DM `?after=` plus `GET /v1/dm/conversations/{id}` for read receipts, the rows (and schema/views) on screen, document metadata, unread counts. There's no replay on the socket.
-8. **Client publish** only to `dm/{id}/typing` (at most one every 3 s while typing), `list/{id}/presence` (heartbeat every 20 s, on focus change at most every 2 s, and `left: true` on close) and, from Phase 7, `doc/{id}/awareness` (≤ 1 a second). The shared budget is 120 publishes a minute per user across all devices, so a `PublishThrottle` enforces it; own publishes are ignored on receipt.
+8. **Client publish** only to `dm/{id}/typing` (at most one every 3 s while typing), `list/{id}/presence` (heartbeat every 20 s, on focus change at most every 2 s, and `left: true` on close) and, from Phase 9, `doc/{id}/awareness` (≤ 1 a second). The shared budget is 120 publishes a minute per user across all devices, so a `PublishThrottle` enforces it; own publishes are ignored on receipt.
 9. **`session.revoked {reason, scope}`:** for `scope: "all"` close the socket, don't reconnect and leave the signed-in UI (a lapse → plan screen, suspension or ban → reload `GET /v1/me` to show the standing banner, anything else → sign-in). For `scope: "devices"` the Mac app signs that account out.
 
 Polling is only a fallback while the socket is down and the window is frontmost: an open DM thread every 10 s, doubling to 60 s while nothing new arrives. Personal access tokens can't open realtime; the app always uses device tokens.
@@ -234,6 +238,8 @@ PEOPLE
   Who to follow
   Follow requests          (badge when waiting)
 
+ORGANIZATIONS              (shown when the person belongs to one; invitations badge)
+
 NOTIFICATIONS              (unread badge)
 
 BLOG
@@ -243,7 +249,7 @@ BLOG
 
 Settings is not in the sidebar; it opens in its own window (⌘,) per macOS convention.
 
-**Toolbar (context-sensitive):** New (message/document/list depending on section), Search (⌘F scoped to the current section; ⌥⌘F global via `GET /v1/search`), Create from…, Share, Inspector toggle, Notifications bell with unread count (popover of the latest 20, **Show all**), account standing / offline indicator.
+**Toolbar (context-sensitive):** New (message/document/list depending on section), Search (⌘F scoped to the current section; ⌥⌘F global via `GET /v1/search`), Send to…, Share, Inspector toggle, Notifications bell with unread count (popover of the latest 20, **Show all**), account standing / offline indicator.
 
 ### 4.2 Additional windows
 
@@ -256,6 +262,7 @@ Settings is not in the sidebar; it opens in its own window (⌘,) per macOS conv
 | Thread | Open a message | Message detail with nested replies. |
 | Conversation | Double-click a conversation, or **Message** on a profile | One window per conversation; tabs allowed. |
 | Profile | Click an avatar or @handle | Window with the person's tabs. |
+| Organization | Sidebar ▸ Organizations | Feed, Lists, Documents, Members, Settings (admins). |
 | Blog post reader | Open a post | Reader-style window. |
 | Settings | ⌘, | Sidebar-style settings window (Section 13). |
 
@@ -268,7 +275,7 @@ State restoration: open windows, selected sidebar item, scroll positions and the
 | File | New Message ⌘N · New Conversation ⌃⌘N · New Document ⇧⌘N · New List ⌥⌘N · New Folder ⇧⌘F · Import… ⇧⌘I · Export… ⇧⌘E · Print / PDF ⌘P · Close ⌘W |
 | Edit | Undo/Redo · Cut/Copy/Paste · Paste as Rows (in lists) · Find ⌘F · Find Everywhere ⌥⌘F |
 | Format (documents) | Heading 1–3 ⌘1–⌘3 · Bold ⌘B · Italic ⌘I · Strikethrough ⇧⌘X · Inline code ⌘E · Link ⌘K · Quote ⌘' · Bulleted ⇧⌘8 · Numbered ⇧⌘7 · Task list ⇧⌘9 · Code block ⌥⌘C · Horizontal rule · Insert table · Insert image |
-| Message | Post ⌘↩ · Reply ⌘R · Dig ⌘D · Push ⇧⌘R · Push & Comment · Bookmark ⌘⇧B · Copy Link · Copy Embed Code · Edit · Delete ⌘⌫ · Report… |
+| Message | Send to… (`s`) · Post ⌘↩ · Reply ⌘R · Dig ⌘D · Push ⇧⌘R · Push & Comment · Bookmark ⌘⇧B · Copy Link · Copy Embed Code · Edit · Delete ⌘⌫ · Report… |
 | Conversation | Send ↩ (⇧↩ new line) · Reply to Message · React… · Edit Message · Delete for Me · Rename Group · Mute / Unmute · Leave Conversation · Report… |
 | List | Add Row ⌘↩ · Fields… ⌥⌘L · New View · Move Row Up/Down ⌥↑/⌥↓ · Refresh from GitHub · Share… · Watch |
 | View | Timeline tabs ⌘1–⌘4 (Messages) · List view kinds · Show Inspector ⌥⌘I · Show Sidebar ⌃⌘S |
@@ -293,7 +300,8 @@ InterlinedList accounts are SubstratalApps accounts; the IL API proxies the iden
 |---|---|---|
 | Sign in | `POST /v1/auth/login {email, password, client_kind: "macos", device_label}` → 200 with one of: **signed in** `{access: "active", token, refresh_token, token_type, expires_at, needs_handle, me}`; **two-factor needed** `{mfa_required: true, mfa_ticket, methods, expires_in}`; **no access** `{access: "none", reason, help_url}` | Welcome window with email/password, **Forgot your password?**, **Create account**. No access → explanation with a button that opens `help_url`. |
 | Two-factor | `POST /v1/auth/mfa/verify {mfa_ticket, code}` or `{mfa_ticket, recovery_code}` → the signed-in result | 6-digit code field (auto-advance, paste support), **Use a recovery code instead**, and a countdown from `expires_in` after which the person starts again. |
-| Sign up | `POST /v1/auth/signup` (email, password 12–128 chars, display name) → signs in the same way as login | Form with live password-length validation; then handle claim and email verification. |
+| Sign up | `POST /v1/auth/signup {email, password, display_name, accepted_terms_version, client_kind, device_label}` → 201, signed in as with login, plus `status: "verification_sent"` | Form with live password-length validation and the terms checkbox; then handle claim and email verification. |
+| Terms acceptance | Sign-up sends `accepted_terms_version` (required since 2026-12-07); afterwards, whenever `me.needs_terms_acceptance` is `true`, `POST /v1/me/terms {accepted_terms_version}` | Sign-up shows links to the Terms of Service and EULA with an unticked **I agree** checkbox. After any sign-in or `GET /v1/me` refresh with `needs_terms_acceptance`, the same screen appears **before anything else** and the account stays locked until it's accepted. |
 | Claim handle | `GET /v1/handles/{handle}/availability`, `PUT /v1/me/handle` | Shown whenever `needs_handle` is `true`; posting stays disabled until a handle is set. Live availability check, 3–30 of `[A-Za-z0-9_]`. |
 | Verify email | `POST /v1/auth/email/verify`, `POST /v1/auth/email/verify/resend` | Banner until verified. A pasted `https://interlinedlist.com/verify-email?token=…` link is handled in-app (Section 4.4); universal links come later (A-3). |
 | Forgot password | `POST /v1/auth/password/forgot` (always 202), `POST /v1/auth/password/reset` | Email entry → confirmation copy that does not reveal whether the account exists. A pasted `/reset-password?token=…` link opens the reset form. |
@@ -327,17 +335,19 @@ Up to **5 accounts on this device**, matching the website. Each account has its 
 
 | Element | Behaviour | API |
 |---|---|---|
-| Text | Lightweight Markdown, live highlighting. @ triggers person suggestions; # triggers tag autocomplete. | `GET /v1/search?type=people`, `GET /v1/tags/autocomplete` |
-| Counter | Shows length / limit (user's *Max message length*, default 666, 100–5,000). When cross-post targets are selected, it also shows the tightest network limit (Mastodon instance limit, Bluesky 300, LinkedIn 3,000, X 280). The "auto-threads as N parts" preview waits for the core team's split-preview endpoint (#542, A-5); until then the counter only warns that the message will be split. | `/v1/me/settings`, `/v1/integrations` |
+| Text | Lightweight Markdown, live highlighting. `/list` and `/doc` suggest your lists or documents and insert the link (shown as a card); pasting a link to a message, list or document keeps the link on Enter. @ triggers person suggestions; # triggers tag autocomplete. | `GET /v1/search?type=people`, `GET /v1/tags/autocomplete` |
+| Counter | Shows length / limit (user's *Max message length*, default 666, 100–5,000). When cross-post targets are selected, it also shows the tightest network limit and the "auto-threads as N parts" preview per network from `POST /v1/messages:split-preview {content, account_ids}` (debounced 500 ms), the same splitting the server uses. | `/v1/me/settings`, `/v1/integrations`, `POST /v1/messages:split-preview` |
 | Media | Image button / drag-drop / paste: up to 8 images (jpg, png, gif, webp, heic/heif → JPEG; 20 MB each) **or** 1 video (mp4, m4v, mov, webm; ≤ 100 MB, ≤ 3 min), formats from `GET /v1/limits`. Alt text per item (≤ 1,500 chars). Upload progress, cancel, reorder. Status `pending → processing → ready` (or `failed` / `quarantined`) tracked from `media.ready` / `media.failed`; **Post** waits for every item to be ready (`409 media_not_ready` otherwise). | `POST /v1/media/uploads {content_type, bytes, purpose: "message"}` → `{media_id, upload: {url, fields}, expires_at}` (15 min) → multipart POST to `upload.url`, fields first and file last; no completion call → `PATCH /v1/media/{id}` (alt) |
 | AI alt text | **Suggest alt text** (Standard only; Free shows the Standard badge). Uses the media endpoint, not `POST /v1/ai/preview`, which fails for alt text. | `POST /v1/media/{id}/alt-text:suggest` → `ai.done` |
-| Visibility | Public / Followers / Only me; default from Preferences. The API's `org` visibility isn't a user feature and isn't offered. | |
+| Visibility | Public / Followers / Only me, plus **Organization: {name}** for each organization in `GET /v1/me/capabilities` `orgs` (sends `visibility: "org"` and `org_id`; org posts are never cross-posted, pushed or quoted, and replies stay in the org). Default from Preferences; in an org feed the composer defaults to that org. | |
 | Options ▸ Extra tags | Comma-separated, up to 10 tags per message, for tags with spaces. | `tags[]` |
 | Options ▸ Schedule | Date and time in the user's time zone (from Settings, shown explicitly). Button becomes **Schedule**. Blocked for replies. Slot usage shown (2 Free / 500 Standard). | `POST /v1/messages` with `scheduled_at`, or `POST /v1/me/drafts/{id}/publish {scheduled_at}` |
 | Options ▸ Content warning | ≤ 200 chars. | `content_warning` |
 | Options ▸ Cross-post to | Checkboxes per connected account, initialised from default targets; LinkedIn targets (profile / company pages). Disabled for non-public visibility, with explanation. With no connected accounts, shows **Connect accounts on the website…** (opens `https://interlinedlist.com/settings/integrations`). | `/v1/integrations`, `/v1/integrations/linkedin/targets`; `syndication.targets[]` on the message |
 | Post | ⌘↩. Sends an `Idempotency-Key`. The 201 response has one `pending` `syndication[]` entry per target, updated live by `syndication.updated` (an `error_code` of `in_progress` is treated as pending). Rate limits (30/h, 300/day) surface as clear 429 messages. | `POST /v1/messages` |
 | Drafts | Autosave every 2 s of idle typing and on window close, locally first, then server. | `POST /v1/me/drafts`, `PATCH /v1/me/drafts/{id}` |
+| AI writing assistant | Pen button once the draft has a couple of words: **Rewrite**, **Tighten to fit** (to the tightest cross-post limit), **Expand**, **Fix grammar** → **Replace draft** / **Use in draft**; **Split into thread** → numbered parts; **Suggest tags** → **Add tags**. Standard only; streamed results. | `POST /v1/ai/preview {feature: "compose_assist", options.action: rewrite|tighten|expand|fix_grammar|make_thread}`, `{feature: "suggest_tags"}` |
+| Message / Article series | With ≥ 10 words: **Message Series** proposes messages scheduled a few minutes apart (cross-posted to the selected accounts); **Article Series** proposes a folder of documents. Review and edit, then confirm. Standard only; counts toward scheduled-message and document limits. | `POST /v1/ai/preview {feature: "schedule_series"}` → `POST /v1/ai/confirm` |
 
 Reply mode (`kind: reply`, `parent_id`) and quote mode (`kind: quote`, `subject_id`, shows the quoted message; public only) reuse the same composer.
 
@@ -347,7 +357,7 @@ List with preview and last-edited time. Open → composer. **Publish**, **Schedu
 
 ### 6.4 Scheduled (`GET /v1/me/scheduled`)
 
-Grouped by day in the user's time zone. Per item: **Change time…**, **Change cross-post accounts…** (`PATCH /v1/messages/{id}`), **Publish now** (`POST /v1/messages/{id}/publish-now`), **Cancel** → returns to Drafts (`POST /v1/messages/{id}/unschedule`). Slot meter at the top. Optional calendar presentation (Phase 7).
+Grouped by day in the user's time zone. Per item: **Change time…**, **Change cross-post accounts…** (`PATCH /v1/messages/{id}`), **Publish now** (`POST /v1/messages/{id}/publish-now`), **Cancel** → returns to Drafts (`POST /v1/messages/{id}/unschedule`). Slot meter at the top. Optional calendar presentation (Phase 9).
 
 ### 6.5 Message actions
 
@@ -362,7 +372,7 @@ Grouped by day in the user's time zone. Per item: **Change time…**, **Change c
 | Copy link | | `/@handle/m/…` |
 | Copy embed code | Public messages | the website's snippet from the Links guide: a `<blockquote class="interlinedlist-embed" data-id=… cite=…>` plus `<script async src="https://interlinedlist.com/embed/widgets.js">` |
 | Share… | | macOS share sheet (`NSSharingServicePicker`) with the link |
-| Create list from message / Create from… | | Section 12 |
+| Send to… (also `s` with a message focused, and the selection bar for several messages) | | Section 12 |
 | Edit | Author | Section 6.6 |
 | Delete | Author | Section 6.7 |
 | Report… | Others' messages | `POST /v1/messages/{id}/report` — reasons Spam, Harassment, Misinformation, Inappropriate, Illegal, Other + optional details; re-reporting updates the earlier report |
@@ -436,19 +446,22 @@ Native editor built on `NSTextView` + TextKit 2 that stores **Markdown as the so
 
 - **Toolbar:** headings, bold, italic, strikethrough, inline code, link, quote, bulleted list, numbered list, task list, code block, horizontal rule, table, insert image, undo, redo — all also in the Format menu with the shortcuts in 4.3.
 - **Images:** paste, drag in, or **Insert image** → upload with `purpose: "document"` (Section 6.2 media flow) → inserts `![alt](url)` with an alt text prompt. Document images are stored as URLs in the Markdown.
+- **Embeds:** documents can contain live embeds (the `ilEmbed` node: `{url, label}`, written in Markdown as `[label](url "il-embed")` on its own line) of messages, lists and documents. The editor renders each as a live card (fetched through the link router's object loaders), lets the person open, move or delete it, and inserts new ones by `/message`, `/list`, `/doc` or `/embed` at the start of a line, by dropping a message, row or list onto the document, or by pasting a link and choosing **Embed** (Enter), **Insert content** or **Keep link**.
+- **Send to…:** **Send to…** on the toolbar, and a **Send to…** bubble over a text selection (**Send selection…**), open Section 12 with the document or selection as the source.
 - **Autosave, no Save button.** Status beside the title: **Saving…**, **Saved**, **Not saved** (with a reason and Retry). Debounce 1 s of idle typing, flush on window close / app quit / sleep.
 - **Size guard:** 2 MB of Markdown (the `PUT /content` limit); warn at 90 %.
 - **Writing mode** toggle (hide toolbars, centred column), **Show Markdown source** toggle (plain-text view of the same buffer).
 - Standard macOS text services: spelling and grammar, Writing Tools, dictation, Look Up, Services menu, Find & Replace.
 
-**First-release save path (Markdown):**
+**Save path — recommended: live co-editing (Yjs) from the first release (`decisions.md` D-22).** Two facts found after D-2 was decided make the Markdown path unsafe as the main way to edit: `PUT /content` can overwrite edits made live on the website (A-9), and documents now hold live embeds and other structures that only round-trip through Markdown if the conversion preserves them (A-18). The Collaborative documents guide and `/v1/doc-schema.json` document everything co-editing needs, so:
 
-1. Open: `GET /v1/documents/{id}` → metadata, `my_role`, `schema_version`, a Markdown copy, and the document **`version`** ETag. Subscribe to `doc/{id}` on the realtime socket.
-2. Save: `PUT /v1/documents/{id}/content {markdown}` with `If-Match` set to that `version` ETag (required; missing → `428`). On `409 version_conflict` (`details.current_version`), fetch the server copy and show a side-by-side merge sheet (Keep mine / Take theirs / Merge manually). `If-Match: *` (force overwrite) is used only when the person chooses **Keep mine**.
-3. **Live-edit guard.** Edits made live in the web editor go through Yjs and **don't change `version`**, so a plain `PUT` could silently overwrite them (core team known issue; Section 17.2, A-9). The app therefore treats any `doc.update` event from another `actor` on `doc/{id}`, or a changed watermark on catch-up, as "the server copy changed": it stops autosaving, re-reads `GET /v1/documents/{id}`, and if the person has unsaved changes shows the merge sheet before the next `PUT`. With no local changes it reloads silently and shows "Updated by @x".
-4. While anyone else is in the document (any `awareness` or `doc.update` traffic from another actor in the last 2 minutes), the title bar shows "@x is editing on the web" and the editor saves only on explicit pause (no 1-second autosave) to narrow the overwrite window. `decisions.md` D-22 asks whether to bring Yjs co-editing forward instead.
+1. **Open:** `GET /v1/documents/{id}` (metadata, `my_role`, `schema_version`) and `GET /v1/documents/{id}/state` (one binary Yjs v1 update; its `ETag`/`X-Doc-Watermark` is the watermark) into a y-crdt (Yrs) `Y.Doc` whose root is the y-prosemirror `XmlFragment 'default'`, with the nodes and marks of `/v1/doc-schema.json` (including `ilEmbed`). Subscribe to `doc/{id}/*`.
+2. **Edit:** a two-way binding between the TextKit 2 buffer and the Yjs tree (`DocumentModelBridge`, the riskiest component in the app; see Phase 0 spike S-1). Local changes are batched every 250 ms into binary v1 updates and sent with `POST /v1/documents/{id}/updates` (≤ 256 KB → `{watermark, prev_watermark}`); offline updates queue in the Outbox and merge on reconnect.
+3. **Others' edits:** apply `doc.update {update, watermark, prev_watermark, actor}`; if `prev_watermark` is ahead of the local watermark, reload `/state` (Yjs merges it). Catch up with `/state` after every reconnect.
+4. **Awareness:** publish `{user: {name, color}, cursor?: {anchor, head}}` (Yjs relative positions) to `doc/{id}/awareness` at most once a second; render remote cursors and selections in each collaborator's colour with name flags.
+5. **Schema check:** if the server's `schema_version` differs from the one the app was built for, the document opens **read-only** with "This document uses newer formatting — update the app to edit it". It doesn't fall back to Markdown writes, which could drop what the app doesn't understand.
 
-**Phase 7 live collaboration (after 1.0):** compare the server's `schema_version` with the one the app was built for (if different, fall back to the Markdown path or read-only); load `GET /v1/documents/{id}/state` (one binary Yjs v1 update; its `ETag`/`X-Doc-Watermark` is the watermark) into a y-crdt `Y.Doc` whose root is the y-prosemirror `XmlFragment 'default'` with the nodes and marks from `/v1/doc-schema.json`; send local changes as binary v1 updates with `POST /v1/documents/{id}/updates` (≤ 256 KB → `{watermark, prev_watermark}`); apply `doc.update {update, watermark, prev_watermark, actor}` events, reloading `/state` when `prev_watermark` is ahead of the local watermark; publish awareness `{user: {name, color}, cursor?: {anchor, head}}` (Yjs relative positions) to `doc/{id}/awareness` at most once a second; render remote cursors and selections in each collaborator's colour.
+**Markdown writes** (`PUT /v1/documents/{id}/content` with the document `version` ETag in `If-Match`, required; `409 version_conflict` → merge sheet) are used only where nothing live can be lost: setting the first content of a brand-new document, and **Restore** flows that the server already versions. If D-22 is decided the other way (keep D-2), the Markdown path becomes the main save path with the live-edit guard: stop autosaving on any `doc.update` from another actor, re-read, and merge before the next `PUT`.
 
 
 ### 7.4 Comments
@@ -488,17 +501,17 @@ Share sheet backed by `GET /v1/{documents|lists|doc-folders|list-folders}/{id}/a
 ### 7.10 Export and print
 
 - **Export** → Markdown or HTML (`GET /v1/documents/{id}/export?format=md|html`) via `NSSavePanel`.
-- **Print / PDF** → native print of the rendered document (`NSPrintOperation`, which includes Save as PDF), plus server PDF export (`format=pdf` → `202 {export_id}`, followed with `export.ready` or `GET /v1/exports/{id}`) as an alternative. Folder exports work the same way.
+- **Print / PDF** → native print of the rendered document (`NSPrintOperation`, which includes Save as PDF), plus server PDF export (`format=pdf` → `202 {export_id}`, followed with `export.ready` or `GET /v1/exports/{id}`) as an alternative. Folder exports offer Markdown zip, HTML or PDF through the API (the website offers only the zip).
 
-### 7.11 Create from…
+### 7.11 Powered documents and article series (AI, Standard)
 
-In the editor toolbar and Edit menu; uses the current selection if there is one (Section 12).
+**Powered Document** in Documents writes a new document from a description (**Article**), one of your lists (**Derived From List**), one of your documents (**Derived From Article**) or a web page (**Research URL**): `POST /v1/ai/preview {feature: "generate_document"}` → review and edit the streamed draft → **Create document** (`POST /v1/ai/confirm`). Nothing is saved before then, and it counts toward the Free document limit. Article series are started from the composer (Section 6.2).
 
 ### 7.12 Publish to blog (document action)
 
 Publishing is a **document** capability on the website, so it lives in the document window and the Blog tab stays read-only (decided, see `decisions.md` D-3). Owner only, verified email required.
 
-**Publish** sheet: Address (slug, `^[a-z0-9][a-z0-9-]{0,119}$`, live preview of `/@handle/blog/<slug>`), Excerpt (≤ 500), Tags (≤ 10, comma-separated), Publish at (empty = now; date/time picker in user's time zone), Hero image + alt text (upload with `purpose: "blog_hero"`), **Post an announcement message** → **Publish** / **Schedule** (`POST /v1/documents/{id}/publish`). The announcement posts a "title + URL" message. The website's **Cross-post the announcement** option isn't offered yet, because the API stores only `announce.syndication` and the scheduler ignores it (A-10); `announce` is omitted entirely unless the box is ticked.
+**Publish** sheet: Address (slug, `^[a-z0-9][a-z0-9-]{0,119}$`, live preview of `/@handle/blog/<slug>`), Excerpt (≤ 500), Tags (≤ 10, comma-separated), Publish at (empty = now; date/time picker in user's time zone), Hero image + alt text (upload with `purpose: "blog_hero"`), **Post an announcement message**, **Cross-post the announcement to my connected accounts** → **Publish** / **Schedule** (`POST /v1/documents/{id}/publish`). **Cross-post the announcement to my connected accounts** sends `announce.syndication` in the same shape as a message's `syndication` (fixed by #574). `announce` is omitted entirely unless **Post an announcement message** is ticked.
 
 On a published document the button reads **Blog post** and opens **Blog post settings** (same fields, **Update**) and **Unpublish** (`DELETE /v1/documents/{id}/publish`). Warning that publishing makes the document public.
 
@@ -524,7 +537,7 @@ The API exposes delta sync built for desktop clients (`GET`/`POST /v1/documents/
 
 1. **Build fields** — field builder (8.4).
 2. **From a template** — gallery from `GET /v1/list-templates` (global + mine), "AI / Powered" badges, preview of fields and example rows.
-3. **Describe it (AI)** — "What do you want to track?" + **Suggest fields** (or **Adapt "<template>"** if a template was picked first). `POST /v1/ai/preview` → `202 {generation_id, channel}`; `ai.delta {generation_id, seq, text}` events stream into the field builder in `seq` order until `ai.done` (or `ai.error`); fills Title/Description if empty. Previews are kept 24 h for confirm. Shows remaining daily AI actions (50/day; preview and confirm each count) and the monthly-budget pause state from `GET /v1/ai/status`. Standard badge and upgrade explainer on Free. AI needs the realtime connection (there's no REST read of a result yet, #537), so the tab is disabled with an explanation while realtime is down.
+3. **Describe it (AI)** — "What do you want to track?" + **Suggest fields** (or **Adapt "<template>"** if a template was picked first). `POST /v1/ai/preview` → `202 {generation_id, channel}`; `ai.delta {generation_id, seq, text}` events stream into the field builder in `seq` order until `ai.done` (or `ai.error`); fills Title/Description if empty. Previews are kept 24 h for confirm. Shows remaining daily AI actions (50/day; preview and confirm each count) and the monthly-budget pause state from `GET /v1/ai/status`. Standard badge and upgrade explainer on Free. Results stream over realtime; while realtime is down the app polls `GET /v1/ai/generations/{generation_id}` for the final result (no streaming).
 
 Common fields: **Title**, **Description**, **Visibility** (Private / Anyone with the link / Public), **Folder**, **Parent list**. **Create list** → `POST /v1/lists` (fields, template, initial rows) or `POST /v1/ai/confirm` with the edited preview in the published `AiEdits*` shape (`ai.applied` carries the new list ID; a wrongly shaped `edits` creates nothing but still reports `ai.applied`, so the app validates the shape first and opens the list only if it exists).
 
@@ -542,7 +555,7 @@ Common fields: **Title**, **Description**, **Visibility** (Private / Anyone with
 
 `GET /v1/lists/{id}?expand=fields,views,owner,my_role` drives which controls are enabled per role (Viewer < Commenter < Editor < Manager < Owner).
 
-**More list actions:** Settings… (title, description, folder, parent, visibility — `PATCH /v1/lists/{id}`; the API's `collaborative` flag has no effect yet and isn't shown), Add child list, Connect lists…, Duplicate… (`POST …/duplicate`), Save as template… (`POST …/save-as-template`, fields + up to 10 sample rows), Create from…, Export…, Transfer ownership… (`POST …/transfer`; previous owner keeps Manager), Delete list… (owner; soft, 30 days).
+**More list actions:** Settings… (title, description, folder, parent, visibility — `PATCH /v1/lists/{id}`; the API's `collaborative` flag has no effect yet and isn't shown), Add child list, Connect lists…, Duplicate… (`POST …/duplicate`), Save as template… (`POST …/save-as-template`, fields + up to 10 sample rows), Send to…, Export…, Transfer ownership… (`POST …/transfer`; previous owner keeps Manager), Delete list… (owner; soft, 30 days).
 
 ### 8.4 Fields window (manager+)
 
@@ -580,6 +593,7 @@ Per-field editor:
 | Conflicts | A stale `If-Match` still succeeds when every changed key is unchanged on the server or matches `expect`. Otherwise `409 version_conflict` returns `details.conflicts[]` (`{key, base, mine, theirs}`) and `details.current`: the **Resolve edit conflict** sheet shows each field with Keep mine / Take theirs / Merge (text fields show a merged editor). | |
 | Live updates | `row.created/updated/deleted/moved` on `list/{id}` → re-fetch rows whose `version` is newer than the local copy (bulk writes send `{row_ids, count}`); `schema.changed` / `view.changed` re-fetch fields or views; `list.synced` / `list.sync_failed` for GitHub lists. **Presence:** the app publishes `presence {row_id, field}` to `list/{id}/presence` (heartbeat 20 s) and shows other people's avatars on the cells they're editing. | realtime |
 | Contributors | Status bar popover | `GET …/contributors` |
+| Send to… | Select rows and choose **Send to…**, use a row's send button, press `s` with a row focused, or drag rows by their grip onto a document or another list (Section 12). Pasting a spreadsheet table with a header row goes through the same field mapping. | `POST /v1/materialize*` |
 
 Validation (required, types, regex, min/max, conditional visibility) runs locally before submission using the schema, and server errors are mapped back to the offending cell.
 
@@ -669,7 +683,7 @@ Menu at the top of the conversation (and the Conversation menu):
 
 ### 9.5 Notifications
 
-New direct messages update the unread badges (`dm.unread_count`) and show a macOS banner (a local banner while the app runs; remote push from Phase 6). DM banners use a notification category with an inline **Reply** action (`UNTextInputNotificationAction`) that sends through the same API. Muted conversations don't notify.
+New direct messages update the unread badges (`dm.unread_count`) and show a macOS banner (a local banner while the app runs; remote push from Phase 8). DM banners use a notification category with an inline **Reply** action (`UNTextInputNotificationAction`) that sends through the same API. Muted conversations don't notify.
 
 ---
 
@@ -715,6 +729,23 @@ From a profile's More actions (…) menu, or a message's:
 
 Management lists for blocks, mutes and muted words live in Settings → Privacy & Safety (Section 13.6).
 
+### 10.5 Organizations (subject to `decisions.md` D-24)
+
+SubstratalApps Organizations (switched on 2026-12-07): a group of people sharing a feed, lists and documents. They work on Free and Standard; what a member posts still belongs to them and counts toward their own limits. `GET /v1/me/capabilities` returns `orgs: [{id, name, role}]`, and every org control appears only when it isn't empty; `orgs.changed` on the user channel refreshes it.
+
+| Capability | API |
+|---|---|
+| **Organizations** in the account menu and sidebar: my organizations and pending invitations (**Accept** / **Decline**) | `GET /v1/orgs`, `POST /v1/orgs/{orgId}/members/me/accept` |
+| **New organization** (name) → you become admin. Not available to people who signed in through the SubstratalApps sign-in page: show **Manage organizations in SubstratalApps** instead | `POST /v1/orgs` |
+| Organization window with **Feed** (org posts, newest first, with a composer that posts to the org), **Lists**, **Documents**, **Members** and, for admins, **Settings** (rename, description) | `GET /v1/orgs/{orgId}`, `/feed`, `/lists`, `/documents`, `PATCH /v1/orgs/{orgId}` |
+| Members: list with roles; admins **Invite someone** (email + Member/Admin), change roles, remove; anyone **Leave organization** (warned first if the org pays for their Standard). The last admin can't leave or step down (`last_org_admin`) | `GET`/`POST /v1/orgs/{orgId}/members`, `PATCH`/`DELETE …/members/{usr}` |
+| Home ▸ **Org** tab: the feeds of your organizations, with an organization picker. Org posts also appear in Following (`timeline.new` carries `org_id`) | `GET /v1/orgs/{orgId}/feed` |
+| Org visibility on messages, drafts, scheduled messages, lists and documents (**Organization: {name}**), and **All members of {name}** as a principal in the share sheet (7.8), up to your own role | `visibility: "org"` + `org_id`; grants with `principal_type: "org"` |
+| Subscription coverage on the Settings tab (read-only; billing is in SubstratalApps) | `GET /v1/orgs/{orgId}/subscription` |
+| LinkedIn pages: assigned pages appear in the composer's cross-post choices. **Connecting the org's LinkedIn, syncing pages and assigning them are website-only** (decision D-6) | `GET /v1/integrations/linkedin/targets` |
+
+Errors to handle: `org_not_found`, `not_org_member`, `org_id_required`, `org_message_not_shareable`, `org_suspended`, `last_org_admin`, `already_member`. Notification categories `org.membership` and `org.message` (grouped) route to the organization window.
+
 ---
 
 ## 11. Notifications
@@ -731,22 +762,43 @@ Management lists for blocks, mutes and muted words live in Settings → Privacy 
 
 - **Live updates:** `notification.created` (show a banner, refresh the list) and `notification.unread_count` (badge) on the user channel.
 - Banners carry the notification's `route` and open it through the link router. DM banners support inline reply.
-- **Remote push (Phase 6):** register with `POST /v1/me/devices {platform: "macos", provider: "apns", token, environment, app_id}` and read `user_id`, `notification_id`, `object_type`, `object_id` and `route` from the payload, so a Mac signed in to several accounts routes it to the right one. The registration body, the payload keys and APNs delivery are still being finished by the core team (#543, #548; Section 17.2 A-2). Until then, and in every development and beta build, the app notifies from the realtime connection while it runs.
+- **Remote push (Phase 8):** register with `POST /v1/me/devices {platform: "macos", provider: "apns", token, environment, app_id}` and read `user_id`, `notification_id`, `object_type`, `object_id` and `route` from the payload, so a Mac signed in to several accounts routes it to the right one. The registration body, the payload keys and APNs delivery are still being finished by the core team (#543, #548; Section 17.6 A-2). Until then, and in every development and beta build, the app notifies from the realtime connection while it runs.
 
 ---
 
-## 12. Create from…
+## 12. Send to…
 
-A single sheet reachable from: message ▸ More actions ▸ **Create list from message**; list ▸ More list actions ▸ **Create from…**; document editor ▸ **Create from…** (uses the selection if present).
+**Send to…** (formerly Create from…) moves what the person already has to where they need it, with an editable preview first. It's one sheet with one engine (`POST /v1/materialize/preview` → edit → `POST /v1/materialize`), so it's built once and opened from everywhere.
 
-1. **Choose result:** A list · A document · A list and a document · A message (saved as a draft).
-2. **Preview** (`POST /v1/materialize/preview`) — nothing is created yet.
-3. **Edit the preview:** title; for lists rename/retype/show-hide/remove fields and **Add column**, edit cells (first 50 rows editable, rest included as-is); Markdown editor for document/message text. Values that don't fit their type block **Create** and are highlighted. **Back** returns to step 1.
-4. **Create** (`POST /v1/materialize`, sending the edited result as `preview`, using the typed request components). New list or document opens immediately (list opens if both); a message lands in Drafts and offers **Open in composer**.
+**Sources and entry points**
 
-Limit pre-check applies. Mapping rules (from the help page) are shown as a hint under each result choice.
+| Source | Where |
+|---|---|
+| One or more messages, a thread, a tag's recent messages | Message ▸ More actions ▸ **Send to…**; the selection bar after selecting several messages (⌘-click, ⇧-click); `s` with a message focused; tag page |
+| Lists | List header **Send to…**; select lists in the overview |
+| Rows | Select rows ▸ **Send to…**; a row's send button; the row inspector; `s` with a row focused |
+| A document or a selection | Document toolbar **Send to…**; the **Send to…** bubble over a selection, or **Send selection…** |
+
+**Choosing the target**
+
+- **Recent:** lists and documents the person last edited and can edit. **Search** finds others; pasting a list or document link selects it.
+- **New:** a list, a document, a message draft, or a list and a document at once.
+- **Insert as:** **Copy** (content) or **Live embed** (`options.insert_as: "embed"`: embeds in a document, a card link in a message; rows always carry a link).
+- **Position** (adding to a document): at the end, after one of its headings (`into.headings`), or at the cursor when started from that document's editor. Appending goes through the co-editing path, so open editors merge it, and the server saves a "Before Send to" version first.
+- **Field mapping** (adding to a list): source fields → target fields, defaulting by key, label, synonym and type; the preview follows changes.
+- **Options** by target: layout (table / sections / bullets) for a list → document, group by (none / day / author / tag) for messages → document, **As a thread** for a message (one box per part).
+- **Tags** carried from the source: on for new items, off when adding to an existing one (≤ 10).
+
+**Preview** — edit the title, fields (rename, retype, show/hide, remove, **Add column**), rows (first 50 editable, the rest included as is), the Markdown, or the message draft. Values that don't fit their type block **Send** and are highlighted (`422 validation_failed` with `rows.<i>.<key>` is mapped to cells).
+
+**Enhance with AI** (Standard): a ✨ switch that rewrites the same preview (typed fields from messages, rows fitted to a list, an organised article or digest, an announcement or thread) through `POST /v1/ai/preview {feature: "convert"}`; the result is committed by passing `ai_generation_id` to `POST /v1/materialize`. Turning it off restores the original preview. Free shows the Standard badge.
+
+**After sending** — a toast says where it went with **Open** and **Undo**; Undo calls `DELETE /v1/materialize/{op_id}` within 10 minutes. A new message is a draft (one per part for a thread). New lists and documents count toward Free limits (pre-checked); adding to existing items creates nothing and works at the limit. Appending to a document depends on the server's `doc_append` switch: if it answers `422 not_available`, the Position step explains that adding to documents isn't available yet.
+
+**Other ways in** — drag a message (by its handle), rows (by their grip) or selected document text onto a list or document in the sidebar to open Send to… with that target, into a document to embed, onto a list to add rows, or into the composer to attach a link. Everything that can be dropped can also be done with the sheet.
 
 ---
+
 
 ## 13. Settings (separate window, ⌘,)
 
@@ -754,27 +806,27 @@ Sidebar-style settings window with the same nine sections as the website, in the
 
 ### 13.1 Profile (`PATCH /v1/me/profile`, `PUT /v1/me/handle`)
 
-- Display name (writes through to SubstratalApps).
-- Avatar: **Change avatar** from file, drag-drop, camera (Continuity Camera), or URL (`POST /v1/me/avatar/uploads` → upload → `…/complete`, `POST /v1/me/avatar/from-url`), **Remove** (`DELETE /v1/me/avatar`). Crop sheet.
-- Header image: **Upload header** (`POST /v1/me/header/uploads`). Known server bug: uploaded headers aren't attached yet and there's no removal (#533, A-11); the control ships but is hidden until the fix is deployed.
+- Display name: belongs to the SubstratalApps account; shown with **Edit in your SubstratalApps account**, which opens it in the browser (every SubstratalApps app shows the change).
+- Avatar (stored in SubstratalApps; PNG, JPEG or WebP, ≤ 2 MB and ≤ 2048 × 2048, checked before upload). People who signed in with **Continue with SubstratalApps** on the web are sent to their SubstratalApps account instead. **Change avatar** from file, drag-drop, camera (Continuity Camera), or URL (`POST /v1/me/avatar/uploads` → upload → `…/complete`, `POST /v1/me/avatar/from-url`), **Remove** (`DELETE /v1/me/avatar`). Crop sheet.
+- Header image: **Upload header** (`POST /v1/me/header/uploads`) and **Remove header**.
 - Bio: Markdown, ≤ 500 chars, live preview and counter.
 - Links: up to 4 (label + URL).
 - Pronouns, Location.
 - Pinned items: up to 3 messages, lists or documents (picker searching own content).
-- Handle: availability check; explains the once-per-30-days rule and the 90-day redirect. `GET /v1/me` doesn't yet say when the next change is allowed (#535, A-6), so the app shows the rule and maps a `429` to "You can change your handle again later"; once `handle_change_available_at` ships it shows the date.
+- Handle: availability check; shows "You can change it again on <date>" from `handle_change_available_at` on `GET /v1/me` (null when a change is allowed now); explains the 90-day redirect.
 - **View my profile on the web** link.
 
 ### 13.2 Account
 
 - **Email:** current + pending (`GET /v1/me/email`), verified badge, **Change email** (`POST /v1/me/email`), **Resend verification email**.
 - **Password:** current + new (12–128), confirm (`POST /v1/me/password`).
-- **Two-factor authentication:** **Set up authenticator app** (`POST /v1/me/mfa/totp`; step-up applies only when adding a second method) → QR code (and copyable secret) → enter code → **Confirm** (`…/confirm`) → **10 recovery codes** shown once with Copy, Save as text file and Print, and an "I have saved these" checkbox before closing. **Turn off** with code or recovery code (`…/disable`). `GET /v1/me` doesn't yet report whether two-factor is on (#535, A-6): until it does, the app remembers what it saw this device do and otherwise shows both **Set up** and **Turn off**, letting the server's answer decide.
-- **Sessions:** list (`GET /v1/me/sessions`) with device, client kind, location/IP if provided, last active, current-device marker; **Sign out** per session, **Sign out all others** (`POST /v1/me/sessions/revoke-all`).
+- **Two-factor authentication:** status from `mfa_enabled` on `GET /v1/me`. **Set up authenticator app** (`POST /v1/me/mfa/totp`; step-up applies only when adding a second method) → QR code (and copyable secret) → enter code → **Confirm** (`…/confirm`) → **10 recovery codes** shown once with Copy, Save as text file and Print, and an "I have saved these" checkbox before closing. **Turn off** with code or recovery code (`…/disable`).
+- **Sessions:** `GET /v1/me/sessions` returns SubstratalApps sessions (`data`) and InterlinedList device sign-ins (`il_devices`: `client_kind`, `device_label`, `created_at`, `expires_at`), listed with this Mac marked; **Sign out** per session, **Sign out all others** (`POST /v1/me/sessions/revoke-all`).
 - **Accounts on this device:** up to 5, **Switch**, **Add account**, **Remove from this Mac**.
 - Account endpoints (password, two-factor, email, sessions, subscription, deletion, devices) refuse personal access tokens and answer `401 platform_session_required` when this device's SubstratalApps session has ended; the section then shows **Sign in again to change account settings** while the rest of the app keeps working.
-- **Push devices:** list/remove (`/v1/me/devices`), refreshed on `devices.changed`; this Mac registers itself when push is enabled (Phase 6, 13.5).
+- **Push devices:** list/remove (`/v1/me/devices`), refreshed on `devices.changed`; this Mac registers itself when push is enabled (Phase 8, 13.5).
 - **Account standing** display.
-- **Delete account** (danger zone): explanation (profile removed now, permanently deleted after 7 days, content purged within 30 days, does not cancel Standard) and a link to Data export first. **Known API issue (A-8):** `POST`/`DELETE /v1/me/deletion` don't work yet, and erasure needs step-up, which needs two-factor. Until the core team fixes it, **Delete account…** and **Cancel deletion** open the website's account page in the browser. When fixed: type handle to confirm → two-factor step-up → `POST /v1/me/deletion`; while pending, **Cancel deletion** (`DELETE /v1/me/deletion`).
+- **Delete account** (danger zone): explanation (profile removed now, permanently deleted after 7 days, content purged within 30 days, does not cancel Standard) and a link to Data export first → type handle to confirm → two-factor step-up (an account without two-factor is asked to set it up first) → `POST /v1/me/deletion`; while pending, **Cancel deletion** (`DELETE /v1/me/deletion`). The core team listed in-app deletion as broken on 2026-12-05 (A-8); Phase 0 contract tests check it, and if it still fails these buttons open the website's account page instead.
 
 ### 13.3 Subscription (`GET /v1/me/plan`, `GET /v1/me/subscription`)
 
@@ -790,16 +842,16 @@ Sidebar-style settings window with the same nine sections as the website, in the
 
 | Setting | Control |
 |---|---|
-| Theme | Light / Dark / System — applied to the app's `NSApp.appearance`; System follows macOS. Stored in `global` settings, shared with every SubstratalApps app, so a change here also changes the website. |
-| Time zone | Searchable picker, default = Mac's zone with a "Use Mac's time zone" button. A `global` setting shared across SubstratalApps apps. |
-| Language | Picker (a `global` setting; app UI localisation follows; 1.0 ships English, strings catalogued for later) |
+| Appearance | **Mode** (light / dark / system) is a SubstratalApps account setting (`global`), shown with **Edit in your SubstratalApps account** as on the web; the app follows it, or macOS when it's System. The website's colour themes and **feed density** are InterlinedList preferences: see D-26 for how the Mac app treats them. |
+| Time zone | Shown with **Edit in your SubstratalApps account**, like the website (a `global` setting shared across SubstratalApps apps). The app uses it for all scheduling. |
+| Language | Shown with **Edit in your SubstratalApps account** (a `global` setting). 1.0 ships English; strings are catalogued for later. |
 | Default message visibility | Public / Followers / Only me |
 | Messages per page | Stepper/picker |
 | Max message length | 100–5,000, default 666 (`message_soft_limit`) |
 | Default timeline | Following / Everything / Mine / Followers |
 | Remember the last tab I open | Toggle |
 | Show replies in timeline | Toggle |
-| Default cross-posting targets | Checkboxes of the accounts already connected on the website (a preference, not account management). LinkedIn page targets are chosen on the website. |
+| Default cross-posting targets | Checkboxes of the accounts already connected on the website; they start checked only when a message is public. LinkedIn page targets are chosen on the website. |
 | Show link previews | Toggle |
 | Autoplay videos and GIFs | Toggle (also forced off when macOS Reduce Motion is on, with note) |
 | Reduced motion | Toggle |
@@ -807,12 +859,12 @@ Sidebar-style settings window with the same nine sections as the website, in the
 ### 13.5 Notifications (`GET`/`PUT /v1/me/notification-preferences`)
 
 - Grid: every category from the `NotificationCategory` enumeration (labels and defaults come from the API, so new categories appear automatically) × channels **In-app**, **Push**, **Email** (Immediately / Daily digest / Off). `PUT` replaces the whole matrix and omitted categories reset to defaults, so the app always sends every category. **Restore defaults** button.
-- **Push notifications on this Mac** (Phase 6; shown disabled with an explanation in beta builds): toggle → request `UNUserNotificationCenter` authorisation → register APNs token (`POST /v1/me/devices`). Unregister on toggle off or sign-out.
+- **Push notifications on this Mac** (Phase 8; shown disabled with an explanation in beta builds): toggle → request `UNUserNotificationCenter` authorisation → register APNs token (`POST /v1/me/devices`). Unregister on toggle off or sign-out.
 - **Pause push notifications** for 1 h / 8 h / 24 h / until tomorrow (settings key `push_paused_until`).
-- **Quiet hours** start/end (settings key `notification_quiet_hours`). Known server bug: quiet hours aren't enforced yet (#534, A-12); the setting is saved and the control notes that.
+- **Quiet hours** start/end (settings key `notification_quiet_hours`).
 - **Daily digest time** (settings key `digest_hour`).
 
-> Remote push needs the Push Notifications entitlement with a Developer ID provisioning profile (Section 15.3), so it arrives in Phase 6 with signing, and the core team's APNs work (#543, #548; A-2). During development and beta the app notifies from the realtime connection while it runs. The inbox itself is Section 11.
+> Remote push needs the Push Notifications entitlement with a Developer ID provisioning profile (Section 15.3), so it arrives in Phase 8 with signing, and the core team's APNs work (#543, #548; A-2). During development and beta the app notifies from the realtime connection while it runs. The inbox itself is Section 11.
 
 ### 13.6 Privacy & Safety (`PATCH /v1/me/settings` + safety endpoints)
 
@@ -863,7 +915,7 @@ Purpose: reading, not writing. No create, edit or delete in this tab.
 | Official post reader | `GET /v1/blog/{slug}` |
 | **My blog** index (my published and scheduled posts, read-only; "Edit in Documents" opens the source document) | `GET /v1/users/{me}/blog` |
 | Any member's blog (from a profile or a link) | `GET /v1/users/{id}/blog`, `GET /v1/users/{handle}/blog/{slug}` |
-| Tag pages | Official blog: filtered by tag. Member blogs: filtered on the client over loaded posts until the API adds `?tag=` to member blog listings (#545, A-7). |
+| Tag pages | Official blog filtered by tag; member blogs by `GET /v1/users/{id}/blog?tag=` |
 
 Reader view: comfortable measure, rendered Markdown with images, hero image + alt text, author byline linking to profile, published date, tags, **Open on the web**, **Copy link**, **Share…**, **Copy RSS / Atom feed URL** (`/@handle/blog/rss.xml`, `?format=atom`). Text size controls (⌘+ / ⌘−). Respects light/dark.
 
@@ -883,7 +935,7 @@ Subscribing to a blog by email (`POST /v1/blog/subscribe`) is offered as one **S
 | `com.apple.security.files.downloads.read-write` | Saving export archives to Downloads by default. |
 | `com.apple.security.files.bookmarks.app-scope` | Later: document folder sync (7.13). |
 | `com.apple.security.device.camera` | Optional: Continuity Camera avatar capture. |
-| `com.apple.developer.aps-environment` (`production`) | Push notifications. Added in Phase 6, since it requires a Developer ID provisioning profile. |
+| `com.apple.developer.aps-environment` (`production`) | Push notifications. Added in Phase 8, since it requires a Developer ID provisioning profile. |
 | `keychain-access-groups` | Own group only. |
 
 No `network.server`, no temporary exceptions, no Apple Events automation.
@@ -898,9 +950,9 @@ No `network.server`, no temporary exceptions, no Apple Events automation.
 
 ### 15.3 Code signing
 
-**Development and beta (Phases 0–5):** no Apple Developer ID signing. Xcode builds use **Sign to Run Locally** (ad-hoc), with App Sandbox and Hardened Runtime switched on from the start so nothing changes in behaviour when real signing arrives. Each developer and beta tester builds and runs the app from source in Xcode. Remote push isn't available in these builds.
+**Development and beta (Phases 0–7):** no Apple Developer ID signing. Xcode builds use **Sign to Run Locally** (ad-hoc), with App Sandbox and Hardened Runtime switched on from the start so nothing changes in behaviour when real signing arrives. Each developer and beta tester builds and runs the app from source in Xcode. Remote push isn't available in these builds.
 
-**Distribution (Phase 6):**
+**Distribution (Phase 8):**
 
 - **Developer ID Application** certificate for the `.app`, **Developer ID Installer** certificate for the `.pkg` (team: CompositeCode's Apple Developer account).
 - Hardened Runtime on, no exceptions.
@@ -910,7 +962,7 @@ No `network.server`, no temporary exceptions, no Apple Events automation.
 
 ## 16. Distribution: `.pkg` installer and Trash uninstall
 
-> **Not part of the beta.** This section describes Phase 6, which starts once the app has run well in beta. The installer will be published on [interlinedlist.com](https://interlinedlist.com); the page and timing aren't decided yet (`decisions.md` D-20). Until then there is no signing, notarization or installer work.
+> **Not part of the beta.** This section describes Phase 8, which starts once the app has run well in beta. The installer will be published on [interlinedlist.com](https://interlinedlist.com); the page and timing aren't decided yet (`decisions.md` D-20). Until then there is no signing, notarization or installer work.
 
 ### 16.1 Build pipeline
 
@@ -966,68 +1018,113 @@ The app's **Settings → Account** offers **Sign out of all accounts and erase l
 
 - Semantic version `MAJOR.MINOR.PATCH` in `CFBundleShortVersionString`; monotonically increasing build number in `CFBundleVersion`.
 - During beta, versions are git tags on `CompositeCode/il_macos` (`v0.x.y-beta.n`) so testers can check out and build a known version.
-- From Phase 6, the notarized `.pkg` and its SHA-256 are published on interlinedlist.com (page to be decided).
-- Phase 7: Sparkle 2 appcast hosted alongside the installer on interlinedlist.com; updates are EdDSA-signed and notarized.
+- From Phase 8, the notarized `.pkg` and its SHA-256 are published on interlinedlist.com (page to be decided).
+- Phase 9: Sparkle 2 appcast hosted alongside the installer on interlinedlist.com; updates are EdDSA-signed and notarized.
 
 ### 16.4 CI (GitHub Actions, macOS runner)
 
 - On every push and PR, from Phase 0: unsigned build, unit tests, snapshot tests, SwiftLint, OpenAPI drift check (fetch `openapi.json`, diff against the vendored copy, fail with a summary if endpoints used by the app changed).
-- From Phase 6, on tag `v*` (non-beta): archive, sign, `pkgbuild`/`productbuild`, notarize, staple, and stage the `.pkg` for publishing on interlinedlist.com. Signing identities and the notary API key live in GitHub encrypted secrets and a temporary keychain.
+- From Phase 8, on tag `v*` (non-beta): archive, sign, `pkgbuild`/`productbuild`, notarize, staple, and stage the `.pkg` for publishing on interlinedlist.com. Signing identities and the notary API key live in GitHub encrypted secrets and a temporary keychain.
 
 ---
 
 ## 17. Delivery plan
 
-The work runs in three stages: **build** the features (Phases 0–4), **run in beta** (Phase 5), then **sign, package and distribute** (Phase 6, which is 1.0). Phases 0–5 produce development builds from source only: no Apple signing, notarization or installer. Every phase ends with CI green and a tagged build that the team can check out and run.
+The work runs in three stages: **build** (Phases 0–6), **beta** (Phase 7), then **sign, package and distribute** (Phase 8, which is 1.0). Phases 0–7 produce development builds from source only: no Apple signing, notarization or installer. Every phase ends with CI green and a tagged build that the team can check out, run and use against production.
 
-| Phase | Scope | Exit criteria |
-|---|---|---|
-| **0 — Foundations** | Xcode project and packages; client generated from the vendored contract (`openapi.json` requests and responses, `asyncapi.json` for realtime payloads); `ILClient` (device-token auth and refresh rules, error catalogue, idempotency, ETags, pagination, rate limits, step-up); Keychain; SwiftData cache; Outbox; CapabilityStore; `RealtimeTransport` over AppSync Events (ticket refresh, reconnect, sleep/wake, catch-up, `session.revoked`); link router; sign-in / 2FA / sign-up / handle / verify email / forgot password; multiple accounts; main window and Settings window shells; unsigned CI build and tests on GitHub Actions | The app builds from a fresh clone with one Xcode build, runs locally, signs in with 2FA, shows the user's handle, holds a realtime connection through sleep/wake and receives `notification.created`; CI is green |
-| **1 — Messages and People** | Section 6 (timelines, composer with media/alt text/tags/CW/schedule/cross-post targets, drafts, scheduled, threads, every message action, edit and history, delete with cross-posted copies, report, bookmarks, tags, search) and Section 10 (profiles, follow and requests, Explore, Who to follow, mute, block, report) | Section 19 Messages and People checklists pass against production |
-| **2 — Documents** | Section 7: browser, folders, templates, editor with toolbar and autosave (first-release save path), comments, versions, sharing and links, trash, export and print, publish / update / unpublish as a blog post, Create from a document | Section 19 Documents checklist; no data loss in offline and conflict tests |
-| **3 — Lists** | Section 8: overview modes, create (build / template / AI / CSV), fields and rule builder, grid editing at 50,000 rows, form, paste, import and export, row details / comments / history, conflict resolution, all five view kinds, folders, child lists, connections, sharing, watching, GitHub-backed lists, templates, duplicate, transfer, delete and restore | Section 19 Lists checklist; a 50,000-row list scrolls at 60 fps on an M1 and edits round-trip in < 300 ms p95 on broadband |
-| **4 — Direct messages, Notifications, Create from…, Blog, Settings** | Section 9, Section 11 (inbox and local banners), Section 12, Section 14, and all of Section 13 (Profile → Data, with Integrations view-only) | Section 19 checklists for every area; **feature-complete beta** tagged `v0.9.0-beta.1` |
-| **5 — Beta operation** | The team uses the app daily against production, built from source. Fix bugs, tune performance, VoiceOver and keyboard-only audit, polish menus and shortcuts, check memory and battery use, adopt the core team's fixes for the open API dependencies (17.2) as they ship. Issues tracked in GitHub Issues on this repo. | The owner judges the beta stable for daily use; no open data-loss or crash bugs; accessibility audit passes |
-| **6 — Sign, package and distribute (1.0)** | Apple Developer ID signing, Developer ID provisioning profile, remote push notifications (#543, #548), notarization, the `.pkg` installer (Section 16), Trash-uninstall verification on a clean Mac, release CI job, and publishing the installer on interlinedlist.com | A notarized `.pkg` downloaded from interlinedlist.com installs on a clean Mac, runs, and uninstalls by dragging to the Trash; **1.0 released** |
-| **7 — After 1.0** | Live document co-editing with cursors (Yjs via y-crdt, per the Collaborative documents guide and `doc-schema.json`; unless D-22 brings it forward), Sparkle auto-updates, universal links (#549), Quick Look and Services, opt-in Spotlight indexing of own documents and lists, localisation | Two Macs and the website co-edit a document with no divergence; update from 1.0 → 1.x via Sparkle keeps Trash uninstall working |
-| **Later** | Desktop folder sync for documents (7.13), widgets, Shortcuts / App Intents ("Post a message", "Add row to list") | — |
+### 17.1 How the order was chosen
 
-### 17.1 Risks
+1. **Foundations before features.** Every feature needs the generated client, device-token auth, realtime, the cache, capabilities and the link router. Build them once, properly, in Phase 0.
+2. **Prove the risky parts first, in parallel with the foundations.** Two pieces could force a redesign if they don't work: binding the native text editor to the Yjs document model (Documents) and a 50,000-row editable grid (Lists). Both get a time-boxed spike in Phase 0, so their answers arrive before the phases that depend on them.
+3. **Build each shared component before its first consumer, then reuse it.** The table in 17.3 says where each one is built. No feature builds a private copy of something another feature needs.
+4. **Usable as early as possible.** After Phase 1 the team can use the app daily for messages, people and notifications, which is when dogfooding and bug reports start.
+5. **Cross-feature work comes after the features it connects.** Send to…, embeds of lists in documents, AI series and Organizations' feeds touch Messages, Documents and Lists, so their full versions come in Phase 5. Org-aware visibility and sharing controls are built into each feature from the start, so nothing is retrofitted.
+6. **Settings that features depend on come early; the rest come last.** Preferences and Privacy & Safety shape how messaging behaves, so they arrive with Messages. Account, Subscription, Developer and Data are self-contained and come in Phase 6.
+7. **Server-side dependencies are scheduled where they're needed** (17.5), so nothing waits on the core team before it has to.
+
+### 17.2 Phases
+
+| Phase | Scope | Depends on | Exit criteria |
+|---|---|---|---|
+| **0 — Foundations and spikes** | Xcode project and packages; client generated from production `openapi.json` and `asyncapi.json`; `ILClient` (device-token auth and refresh rules, error catalogue, idempotency, ETags, pagination, rate limits, step-up); Keychain; SwiftData cache; Outbox; CapabilityStore and SettingsStore (read); `RealtimeTransport` over AppSync Events (ticket refresh, reconnect, sleep/wake, catch-up, `session.revoked`); link router and window shells; design basics (Markdown renderer, avatar, badges, limit meter, empty/error states); sign-in, two-factor, **sign-up with terms acceptance**, terms gate, handle, verify email, forgot password; multiple accounts; unsigned CI. **Spikes:** S-1 Yjs ↔ TextKit 2 bridge, S-2 50,000-row grid (17.4). | D-21 (bundle ID) | Builds from a fresh clone, signs in with 2FA, passes the terms gate, holds a realtime connection through sleep/wake and receives `notification.created`; spike reports written and D-22 decided; CI green |
+| **1 — Messages, People and Notifications** | Section 6 (timelines incl. the Org tab when the person has organizations, composer with media / alt text / tags / CW / schedule / cross-post targets / split preview / org visibility / AI writing assistant, drafts, scheduled, threads, every message action, edit and history, delete, report, bookmarks, tags, search); Section 10.1–10.4 (profiles, follow and requests, Explore, Who to follow, mute, block, report); Section 11 (inbox, filters, banners while running, routing to whatever exists so far, the rest opening in the browser until it lands); Settings → **Preferences** and **Privacy & Safety** (13.4, 13.6). Shared: media pipeline, AI service, object cards. | 0 | Section 19 checklists for Messages, People and Notifications pass against production; the team switches to the app for daily messaging |
+| **2 — Direct messages** | Section 9: conversation list, new conversation and eligibility, conversation window with media, replies, reactions, typing and Seen, edit within 15 minutes, delete for me, trash and restore, rename, mute, leave, report; DM banners with inline reply. | 1 (media, people, realtime) | Section 19 DM checklist |
+| **3 — Documents and Blog** | Section 7 with the save path that D-22 chooses (recommended: Yjs co-editing from S-1), embeds (rendered and inserted), comments, versions, folders, templates, sharing and links (shared share sheet, org-aware), trash, export and print (shared job runner), publish / update / unpublish as a blog post, Powered documents; Section 14 Blog reader. | 0 (S-1), 1 (object cards, AI service) | Section 19 Documents and Blog checklists; no data loss when the Mac and the website edit the same document at once, offline and online |
+| **4 — Lists** | Section 8: overview modes, create (build / template / AI / CSV), fields and RuleGroup builder, grid at 50,000 rows (from S-2), form, paste, import and export, row details / comments / history, conflict resolution and presence, all five view kinds, folders, child lists, connections, sharing, watching, GitHub-backed lists, templates, duplicate, transfer, delete and restore. | 0 (S-2), 3 (share sheet, job runner) | Section 19 Lists checklist; a 50,000-row list scrolls at 60 fps on an M1 and edits round-trip in < 300 ms p95 on broadband |
+| **5 — Send to…, AI series, Organizations** | Section 12 in full (all sources and targets, add to existing, copy or live embed, field mapping, Enhance with AI, Undo, drag and drop, slash commands and paste-to-embed in documents); Message and Article series (6.2); Section 10.5 Organizations window, members, invitations, Org feed (if D-24 is yes). | 1, 3, 4 | Section 19 checklists for Send to…, AI and Organizations |
+| **6 — Settings and completion** | The rest of Section 13: Profile, Account (email, password, 2FA, sessions, accounts on this device, push devices, delete account), Subscription and upgrade, Notifications matrix, Integrations (view-only), Developer (tokens, webhooks, usage), Data (export, import); Help menu; full accessibility and keyboard pass; Section 19 complete. | 1–5 | Every Section 19 checklist passes; **feature-complete beta** tagged `v0.9.0-beta.1` |
+| **7 — Beta operation** | The team uses the app daily against production, built from source. Fix bugs, tune performance, VoiceOver and keyboard-only audit, polish menus and shortcuts, check memory and energy use, follow the developer changelog. Issues tracked in this repo. | 6 | The owner judges the beta stable for daily use; no open data-loss or crash bugs; accessibility audit passes |
+| **8 — Sign, package and distribute (1.0)** | Apple Developer ID signing, provisioning profile with push, remote push (#548), notarization, the `.pkg` installer (Section 16), Trash-uninstall verification on a clean Mac, release CI job, publishing on interlinedlist.com. | 7, D-9, D-20 | A notarized `.pkg` from interlinedlist.com installs on a clean Mac, runs, receives a push while closed, and uninstalls by dragging to the Trash; **1.0 released** |
+| **9 — After 1.0** | Sparkle auto-updates, universal links (#549), Quick Look and Services, opt-in Spotlight indexing of own documents and lists, localisation, and anything D-22/D-24/D-25 defer. | 8 | Update 1.0 → 1.x via Sparkle keeps Trash uninstall working |
+| **Later** | Desktop folder sync for documents (7.13), widgets, Shortcuts / App Intents ("Post a message", "Add row to list"). | — | — |
+
+Phases 2 and 3 can run in parallel once Phase 1's shared components exist: DMs don't touch Documents. If spike S-1 is inconclusive, swap Phases 3 and 4 (Lists first) so the Yjs work gets more time without stalling the plan; Lists only needs the share sheet and job runner, which then move into Phase 4.
+
+### 17.3 Shared components and where they're built
+
+| Component | Built in | First consumer | Later consumers |
+|---|---|---|---|
+| Generated client, `ILClient`, auth, errors, pagination, idempotency | 0 | sign-in | everything |
+| `RealtimeTransport`, catch-up, `PublishThrottle` | 0 | notifications | timeline, DMs, documents, lists, AI |
+| CapabilityStore / SettingsStore, upgrade prompt | 0 | sign-in, gating | every create action |
+| Link router and object loaders (`route` → window) | 0 | notifications | pasted links, embeds, Send to… |
+| Markdown renderer (read) | 0 | messages | DMs, comments, bios, blog, previews |
+| Media pipeline (presigned upload, status, alt text) | 1 | composer | DMs, documents, list cells, avatar/header, imports |
+| AI service (preview, `ai.delta` streaming, `GET /v1/ai/generations/{id}` fallback, confirm, quota) | 1 | composer writing assistant | list fields, Powered documents, series, Enhance with AI |
+| Object cards (message / list / document) | 1 | composer link cards | document embeds, Send to…, notifications |
+| Visibility picker (incl. org) | 1 | composer | lists, documents, folders |
+| Share sheet (grants, links, invites, org principals) | 3 | documents | lists, folders |
+| Job runner (export / import, `export.ready`, download) | 3 | document export | lists, folders, Settings → Data |
+| Yjs document model bridge | 0 (S-1) → 3 | document editor | Send to… appends (server-side), embeds |
+| Data grid | 0 (S-2) → 4 | lists | Send to… preview rows |
+| RuleGroup builder | 4 | field visibility rules | view filters, row filter |
+| Send to… engine | 5 | messages, rows, documents | drag and drop, paste-to-embed |
+
+### 17.4 Spikes (Phase 0, time-boxed to one week each)
+
+| Spike | Question | Done when | Decides |
+|---|---|---|---|
+| **S-1 Yjs ↔ TextKit 2** | Can the y-crdt (Yrs) Swift bindings load `/state`, map the y-prosemirror `XmlFragment` (every node and mark in `doc-schema.json`, including tables, task lists and `ilEmbed`) to an editable TextKit 2 buffer, and send and apply updates without divergence against the website editor? | A Mac and the website co-edit one test document for 10 minutes (typing, lists, tables, embeds) and end identical; round-trip of every node type | D-22; Phase 3 vs 4 order |
+| **S-2 Data grid** | Does `NSTableView` with server-side paging, filter and sort stay at 60 fps with 50,000 rows and cell editors, keyboard navigation and paste? | Measured on an M1 and an Intel Mac | Grid architecture for Phase 4 |
+
+### 17.5 Risks
 
 | Risk | Mitigation |
 |---|---|
-| The new API contract isn't deployed yet (A-1) | Generate from a vendored snapshot of the branch's `openapi.json` and `asyncapi.json`; re-vendor and run the drift check when the PR is deployed. Until deployment, production behaviour may differ from the snapshot, so contract tests run against production from day one. |
-| `PUT /content` can overwrite live web edits (A-9) | The live-edit guard in 7.3; D-22 decides whether to bring Yjs co-editing forward. |
-| y-crdt Swift bindings maturity and reproducing the y-prosemirror tree | Spike early in Phase 7 (or Phase 2 if D-22 says so) against `doc-schema.json`; fall back to the Markdown path when `schema_version` differs. |
-| Remote push for a Developer ID Mac app (A-2) | Realtime notifications while the app runs through beta; remote push in Phase 6. |
-| No designated test accounts (A-4) | Use the owner's accounts for read-mostly contract tests until #546 lands; clean up anything created. |
-| Grid performance at 50,000 rows | `NSTableView` with server-side filter/sort and paged loading; performance tests in CI on Apple silicon. |
+| The Yjs bridge is harder than planned (S-1) | Spike first; if it slips, run Lists before Documents; worst case, D-22's fallback (Markdown path with the live-edit guard) for 1.0. |
+| Website features keep moving (Send to…, Organizations and the AI features arrived after this spec was first written) | Read the developer changelog and the help pages at the start of every phase and update Section 19 before building. |
+| `PUT /content` can overwrite live web edits (A-9) | Yjs path (7.3); Markdown writes only where nothing live exists. |
+| Remote push for a Developer ID Mac app (#548) | Realtime notifications while the app runs until Phase 8. |
+| No designated test accounts (#546) | The owner's accounts for read-mostly contract tests until it lands; clean up what tests create. |
+| Grid performance at 50,000 rows | Spike S-2; server-side filter/sort and paging; performance tests in CI on Apple silicon. |
 
-### 17.2 Open API dependencies
+### 17.6 Open API dependencies
 
-The core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/docs/api-contract-for-native-apps/new-docs-for-apps.md) answers every documentation gap il_macos reported (realtime, response schemas, auth and token lifetimes, errors and step-up, pagination/rate limits/ETags, deleting cross-posted copies, DM delete-for-everyone, link shapes and embeds). The help pages now say cross-posted copies are always deleted. What's still open and affects this app:
+The core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/new-docs-for-apps.md) and its follow-up work (deployed 2026-12-06 and 2026-12-07) closed most of what il_macos needed. Status as of 2026-12-15:
 
-| ID | Dependency | Core team ref | Affects | Until it's fixed |
+| ID | Dependency | Core team ref | Status | Needed by |
 |---|---|---|---|---|
-| A-1 | Deploy the contract and guides to production (`openapi.json` with schemas, `asyncapi.json`, `doc-schema.json`, Developers guides) | docs PR on `docs/api-contract-for-native-apps`, #560 | Phase 0 | Vendored snapshot from the branch |
-| A-2 | Push: typed device registration, payload keys (`user_id`, `route`, …) and badge rule; APNs credential and delivery to a Developer ID Mac app | #543, #548 | Phase 6 | Realtime notifications while running |
-| A-3 | Universal links: serve `apple-app-site-association` | #549 | Phase 7 | **File ▸ Open Link…** and pasted links |
-| A-4 | Test accounts (Free and Standard) cleared from spam scoring | #546 | Contract tests, Phases 0–5 | Owner's accounts, read-mostly |
-| A-5 | Cross-post split preview ("auto-threads as N parts") | #542 | Phase 1 composer | Warn that the message will be split |
-| A-6 | `mfa_enabled` and `handle_change_available_at` on `GET /v1/me` | #535 | Phase 4 Settings | Workarounds in 13.1 and 13.2 |
-| A-7 | `?tag=` on member blog listings | #545 | Phase 4 Blog | Client-side tag filter |
-| A-8 | In-app account deletion: `/v1/me/deletion` forwards to a missing SubstratalApps path | known issue (new-docs §5) | Phase 4 Settings | Open the website's account page |
-| A-9 | `PUT /documents/{id}/content` checks `version`, which live Yjs edits don't change, so it can overwrite them | known issue (new-docs §5) | Phase 2 Documents | Live-edit guard (7.3); D-22 |
-| A-10 | Blog `announce` keeps only `{syndication}`, which the scheduler ignores | known issue (new-docs §5) | Phase 2 publish sheet | No cross-post option for the announcement |
-| A-11 | Uploaded profile header images aren't attached; no removal | #533 | Phase 4 Profile | Header control hidden |
-| A-12 | Notification quiet hours aren't enforced | #534 | Phase 4 / 6 | Setting saved, with a note |
-| A-13 | `POST /v1/imports` drops `options.mapping`; import into a list you don't own fails | known issue (new-docs §5) | Phase 3 / 4 import | `POST /v1/lists/{id}/import` only, owned lists only |
-| A-14 | `after_id` ignored on row create; `PUT views/prefs` can't clear a value | known issue (new-docs §5) | Phase 3 Lists | Reposition after create; no "no default" option |
-| A-15 | DM attachment URLs expire after an hour; a malformed DM cursor can return 500 | known issue (new-docs §5) | Phase 4 DMs | Placeholder and reload; only server cursors |
-| A-16 | Refresh-token reuse doesn't revoke the newer pair; a refresh while access has lapsed signs the device out | known issue (new-docs §5) | Phase 0 auth | Strict single-flight refresh; sign in again after renewing |
-| A-17 | Typed bodies for proxied account endpoints; `device_label` stored and shown in Sessions | #531, #532 | Phase 4 Account | Generated types as published; Sessions shows `client_kind` |
+| A-1 | Contract and guides in production | #563 | **Done** | — |
+| A-2 | Push: device contract and payload (#543, **done**); APNs credential and delivery to a Developer ID Mac app (#548, open; needs D-21 and D-9) | #543, #548 | Partly done | Phase 8 |
+| A-3 | Universal links (`apple-app-site-association`) | #549 | Open | Phase 9 |
+| A-4 | Test accounts for client development | #546 | Open | Phase 0 (workaround available) |
+| A-5 | Cross-post split preview `POST /v1/messages:split-preview` | #542 | **Done** | — |
+| A-6 | `mfa_enabled`, `handle_change_available_at` on `GET /v1/me` | #535 | **Done** | — |
+| A-7 | `?tag=` on member blog listings | #545 | **Done** | — |
+| A-8 | In-app account deletion (`/v1/me/deletion` forwarded to a missing path) | known issue | Unverified: check in Phase 0 contract tests | Phase 6 |
+| A-9 | `PUT /content` doesn't see live Yjs edits | known issue | Unverified; avoided by the Yjs path | Phase 3 |
+| A-10 | Blog `announce` typed as the message syndication object | #574 | **Done** | — |
+| A-11 | Header image attach and removal | #533 | **Done** | — |
+| A-12 | Quiet hours enforced | #534 | **Done** | — |
+| A-13 | `POST /v1/imports` mapping; import into lists you don't own | known issue | Unverified | Phase 4 |
+| A-14 | `after_id` on row create; clearing `views/prefs` | known issue | Unverified | Phase 4 |
+| A-15 | DM attachment URL expiry; malformed DM cursor → 500 | known issue | Unverified | Phase 2 |
+| A-16 | Refresh-token edge cases (#532 documented the race outcome) | #532 | Mostly documented; verify | Phase 0 |
+| A-17 | Typed proxied bodies; `device_label` stored and shown | #531, #532 | **Done** | — |
+| A-18 | Does the Markdown conversion keep `ilEmbed` (`[label](url "il-embed")`)? `doc-schema.json` doesn't list it as kept or lossy | — (new) | Ask the core team | Phase 3 |
+| A-19 | `doc_append` switch for Send to… into documents | server switch | Ask whether it's on | Phase 5 |
 
-Not needed by il_macos: a REST read of AI results (#537; the app uses realtime), native Bluesky/X linking (#539; accounts are managed on the website), and the iOS App Store items (#550–#554).
+Also now available but not used by decision: native linking for Bluesky, X, GitHub, LinkedIn and Mastodon (#539; D-6 keeps account management on the website). `GET /v1/ai/generations/{id}` (#537) is used as the AI fallback when realtime is down.
 
 Open questions and pending decisions are tracked in [`decisions.md`](decisions.md). The core team's consolidated gap list is [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md).
 
@@ -1043,17 +1140,17 @@ Open questions and pending decisions are tracked in [`decisions.md`](decisions.m
 - **Snapshot tests:** key views in light/dark, Free/Standard, restricted standing, unverified email.
 - **Performance:** 50k-row list load and scroll, 2 MB document open and typing latency (< 16 ms per keystroke), timeline with 1,000 messages.
 - **Accessibility:** VoiceOver labels for every control and media alt text, full keyboard operation, Dynamic Type–style text size scaling, Increase Contrast, Reduce Motion.
-- **Packaging test (Phase 6):** on a clean macOS 15 VM — install the `.pkg`, launch, sign in, quit, drag to Trash, confirm no running processes, no LaunchAgents, nothing under `/Library` or `~/Library/LaunchAgents`.
+- **Packaging test (Phase 8):** on a clean macOS 15 VM — install the `.pkg`, launch, sign in, quit, drag to Trash, confirm no running processes, no LaunchAgents, nothing under `/Library` or `~/Library/LaunchAgents`.
 
 ---
 
 ## 19. Parity checklist (source of truth for "done")
 
-A feature is complete when every website capability below exists in the app. Each row maps to the help page it came from.
+A feature is complete when every website capability below exists in the app. Each row maps to the help page it came from. Re-read the help pages and the developer changelog at the start of each phase and update this section first: the website added Organizations, Send to… and the AI writing features between v1 and v5 of this spec.
 
-**Messages** — compose with Markdown, links, @mentions, #tags, extra tags (≤ 10), images (≤ 8) or video (1) with alt text, visibility (Public/Followers/Only me), length counter with per-user limit and per-network limit, auto-thread preview (when #542 ships), schedule, content warning, cross-post targets, drafts (autosave, edit, publish, delete), scheduled (change time, change targets, publish now, cancel → draft), timeline tabs (Following/Everything/Mine/Followers), show-replies preference, follow hashtag, reply, nested threads (6 levels + continue), dig/undo, push/unpush, push & comment, bookmark, copy link, copy embed code, edit (text/CW/visibility narrowing) with edited badge and history, edit cross-posted copies where supported, delete (always deletes cross-posted copies) with failed-delete retry, report (6 reasons + details, re-report updates), posting rate limits, create list from message.
+**Messages** — compose with Markdown, links, @mentions, #tags, extra tags (≤ 10), images (≤ 8) or video (1) with alt text, visibility (Public/Followers/Only me, and Organization when the person belongs to one), length counter with per-user limit and per-network limit, auto-thread preview (when #542 ships), schedule, content warning, cross-post targets, drafts (autosave, edit, publish, delete), scheduled (change time, change targets, publish now, cancel → draft), timeline tabs (Following/Everything/Mine/Followers), show-replies preference, follow hashtag, reply, nested threads (6 levels + continue), dig/undo, push/unpush, push & comment, bookmark, copy link, copy embed code, edit (text/CW/visibility narrowing) with edited badge and history, edit cross-posted copies where supported, delete (always deletes cross-posted copies) with failed-delete retry, report (6 reasons + details, re-report updates), posting rate limits, multi-select and Send to…, AI writing assistant (rewrite, tighten, expand, fix grammar, split into thread, suggest tags), Message Series.
 
-**Documents** — tabs My documents/Shared with me/Trash, search title+content, new document (title, folder, visibility, start from blank/template), Free limit 5, WYSIWYG Markdown with full toolbar + undo/redo, images by paste/drag/insert, autosave with Saving/Saved/Not saved, real-time co-editing with cursors (Phase 7, after 1.0), comments (quote selection, reply, resolve/reopen, show resolved), versions (automatic, named, view, restore), folders (new, nested, ≤ 80 chars, move, rename, share, export zip, delete), trash + restore, `_templates` + add default templates, visibility (Private/Link/Public), share by handle/email with Viewer/Commenter/Editor/Manager, share links with expiry and password, folder sharing, export Markdown/HTML, print/PDF, publish/update/unpublish as blog post, create from document/selection.
+**Documents** — tabs My documents/Shared with me/Trash, search title+content, new document (title, folder, visibility, start from blank/template), Free limit 5, WYSIWYG Markdown with full toolbar + undo/redo, images by paste/drag/insert, autosave with Saving/Saved/Not saved, real-time co-editing with cursors (Phase 9, after 1.0), comments (quote selection, reply, resolve/reopen, show resolved), versions (automatic, named, view, restore), folders (new, nested, ≤ 80 chars, move, rename, share, export zip, delete), trash + restore, `_templates` + add default templates, visibility (Private/Link/Public), share by handle/email with Viewer/Commenter/Editor/Manager, share links with expiry and password, folder sharing, export Markdown/HTML, print/PDF, publish/update/unpublish as blog post (with announcement and its cross-post), Send to… from a document or selection, live embeds (render, insert by slash command, drop or paste), Powered documents (Article, Derived From List, Derived From Article, Research URL), Article Series.
 
 **Lists** — filters My/Shared/Watching/Deleted/All, overview as Cards/Data grid/Tree/Entity diagram, new list via Build fields/From a template/Describe it (AI), title/description/visibility/folder/parent, import CSV, Free limit 1, fields (add/edit/reorder/archive/restore; label, type, required, hidden, placeholder, help text, default, validation, conditional visibility), non-destructive type change with Check rows, 21 field types, rows by cell editing/arrow keys/Alt+↑↓/form with Add another/paste TSV with undo/CSV import all-or-nothing, row details/comments with @mentions/history with restore, edit conflict resolution (mine/theirs/merge), live changes, views Table/Kanban/Calendar/Gallery/Tree with filters/sort/hidden fields/grouping, shared vs personal views, fork, my default/default for everyone, folders (≤ 80 chars, unique, delete moves up), child lists with breadcrumbs, connections, settings, duplicate, save as template, transfer ownership, delete/restore, share roles + links + revoke + folder sharing, public page + RSS, watch, GitHub-backed lists with refresh, export CSV/JSON/Markdown, 50,000-row limit, 200-field limit.
 
@@ -1063,6 +1160,10 @@ A feature is complete when every website capability below exists in the app. Eac
 
 **Notifications** — inbox with every category, unread count, filters, open target, mark read/unread, archive, mark all read, macOS banners and deep links.
 
+**Send to…** — sources: messages (one or several), a thread, a tag, lists, rows, a document, a selection; targets: new list, document, message draft (or thread), list and document, or an existing list or document; insert as copy or live embed; position after a heading or at the cursor; field mapping; tags; editable preview; Enhance with AI (Standard); Undo; drag and drop; paste a link to embed; slash commands.
+
+**Organizations** (if D-24) — organizations page, create, rename and describe, invite by email with Member/Admin role, accept or decline, change roles, remove, leave (last admin protected), Feed / Lists / Documents / Members / Settings tabs, Org timeline tab, org visibility on messages, lists and documents, share with all members of an organization, assigned LinkedIn pages as cross-post targets, org notifications.
+
 **Blog (read-only)** — official blog index and posts, member blog index and posts, tag filtering, RSS/Atom links.
 
-**Settings** — Profile (display name, avatar, header, bio ≤ 500, 4 links, pronouns, location, 3 pinned items, handle with 30-day rule), Account (email, password, 2FA with recovery codes, sessions, accounts on this device ≤ 5, delete/cancel deletion — via the website until A-8 is fixed), Subscription (plan, usage, upgrade, manage billing), Preferences (theme, time zone, language, default visibility, messages per page, max length, default timeline, remember tab, show replies, default cross-post targets, link previews, autoplay, reduced motion), Notifications (category × in-app/push/email grid, email immediate/digest/off, push on this device, pause, quiet hours, digest time), Privacy & Safety (private account, who can message, who can mention, discoverability, noindex, blocked, muted, muted words with duration and whole word), Integrations (view-only list with health, plus a link to manage accounts on the website), Developer (tokens with scopes and expiry ≤ 20, webhooks ≤ 5 with deliveries and redeliver, usage), Data (export with content/format/scope, recent exports, import CSV/Markdown zip/Mastodon/Bluesky).
+**Settings** — Profile (display name and avatar via SubstratalApps, header with removal, bio ≤ 500, 4 links, pronouns, location, 3 pinned items, handle with 30-day rule), Account (email, password, 2FA with recovery codes, sessions, accounts on this device ≤ 5, delete/cancel deletion — via the website until A-8 is fixed), Subscription (plan, usage, upgrade, manage billing), Preferences (appearance mode, themes and feed density per D-26, time zone and language via SubstratalApps, default visibility, messages per page, max length, default timeline, remember tab, show replies, default cross-post targets, link previews, autoplay, reduced motion), Notifications (category × in-app/push/email grid, email immediate/digest/off, push on this device, pause, quiet hours, digest time), Privacy & Safety (private account, who can message, who can mention, discoverability, noindex, blocked, muted, muted words with duration and whole word), Integrations (view-only list with health, plus a link to manage accounts on the website), Developer (tokens with scopes and expiry ≤ 20, webhooks ≤ 5 with deliveries and redeliver, usage), Data (export with content/format/scope, recent exports, import CSV/Markdown zip/Mastodon/Bluesky).
