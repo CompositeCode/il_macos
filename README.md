@@ -2,17 +2,50 @@
 
 A native macOS client for [InterlinedList](https://interlinedlist.com): Messages, Documents and Lists with full create, edit and delete support, plus Direct messages, People, Notifications, a read-only Blog reader and the complete Settings area.
 
-The app is in development. Build and run it from source in Xcode; there is no signed build or installer yet. After beta, a signed, notarized `.pkg` installer will be published on [interlinedlist.com](https://interlinedlist.com), and uninstalling will be a matter of dragging `InterlinedList.app` to the Trash.
-
-See [SPECIFICATION.md](SPECIFICATION.md) for the full application specification and delivery plan.
+See [SPECIFICATION.md](SPECIFICATION.md) for the full specification and delivery plan, and [decisions.md](decisions.md) for decisions made and still open.
 
 ## Status
 
-Specification and plan complete. Implementation starts with Phase 0 (foundations, sign-in, unsigned CI build).
+In development (Phase 0–1). Build and run from source. After beta the app will be distributed both as a Developer ID download from [interlinedlist.com](https://interlinedlist.com) (`.pkg`, or `.dmg`) and on the Mac App Store. Uninstalling is dragging `InterlinedList.app` to the Trash.
 
-- [decisions.md](decisions.md): decisions made and questions still open
-- [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md): API documentation gaps to pass to the InterlinedList API/core team
+## Build and run
 
-## InterlinedList API status
+Requirements: macOS 15 or later, Xcode 26 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
-The API and feature gaps this app reported are consolidated, with the other native apps', in [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md) (old gap IDs are mapped in its Appendix A). The developer documentation that answers them is summarised for each app in [new-docs-for-apps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/new-docs-for-apps.md).
+```sh
+xcodegen generate            # creates InterlinedList.xcodeproj from project.yml
+open InterlinedList.xcodeproj
+```
+
+The first build compiles the generated API client and takes a few minutes; later builds are incremental. Xcode asks once to trust the OpenAPI generator build plugin.
+
+- **Against production:** run the `InterlinedList` scheme and sign in with your InterlinedList account.
+- **Against the in-process mock API:** add the launch argument `-ILMockAPI` (or set `IL_API_MODE=mock`). Test accounts are in `Packages/ILKit/Sources/ILMock/MockState.swift` (`MockAccounts`), for example `ada@example.com` with password `correct horse battery staple`.
+
+## Tests
+
+```sh
+# Core, mock API and end-to-end flow tests (no UI)
+cd Packages/ILKit && swift test
+
+# End-to-end UI tests (XCUITest against the mock API)
+xcodebuild -project InterlinedList.xcodeproj -scheme InterlinedList -destination 'platform=macOS' \
+  -skipPackagePluginValidation -skipMacroValidation test
+```
+
+macOS UI tests need Developer Mode and Automation Mode enabled once:
+
+```sh
+sudo DevToolsSecurity -enable
+sudo automationmodetool enable-automationmode-without-authentication
+```
+
+## API contract
+
+The app is generated from the production contract. Refresh it at the start of each phase:
+
+```sh
+./scripts/update-contract.sh
+```
+
+The core team's consolidated gap list is [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md), and its developer documentation summary for each app is [new-docs-for-apps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/new-docs-for-apps.md).

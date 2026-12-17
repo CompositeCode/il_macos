@@ -195,7 +195,7 @@ extension MockInterlinedList {
     func report(_ call: MockCall, me: String) -> MockReply {
         guard let id = call.segment(after: "messages"), let index = state.index(of: id) else { return .notFound }
         state.messages[index].reports[me] = call.string("reason") ?? "other"
-        return .created(["id": .string("rp_\(id.dropFirst(2))"), "status": "open"])
+        return .created(["report_id": .string("rp_\(id.dropFirst(2))"), "status": "open"])
     }
 
     // MARK: - Drafts
@@ -368,7 +368,7 @@ extension MockInterlinedList {
         guard case .object(var page) = state.page(sortedJSON(found, me: me), cursor: call.query["cursor"], limit: 30) else {
             return .error(500, "internal", "")
         }
-        page["tag"] = ["tag": .string(tag), "following": .bool(state.tagFollows[me]?.contains(tag) ?? false)]
+        page["tag"] = .string(tag)
         return .ok(.object(page))
     }
 }

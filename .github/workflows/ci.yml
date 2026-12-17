@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-tests:
+    name: Package tests (core, mock API, flows)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: Packages/ILKit/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('Packages/ILKit/Package.resolved', 'Packages/ILKit/Sources/ILAPI/openapi.json') }}
+      - name: swift test
+        working-directory: Packages/ILKit
+        run: swift test
+
+  app:
+    name: App build and end-to-end UI tests (mock API)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build for testing
+        run: >
+          xcodebuild -project InterlinedList.xcodeproj -scheme InterlinedList -destination 'platform=macOS'
+          -derivedDataPath .build/DerivedData -skipPackagePluginValidation -skipMacroValidation build-for-testing
+      - name: UI tests
+        run: >
+          xcodebuild -project InterlinedList.xcodeproj -scheme InterlinedList -destination 'platform=macOS'
+          -derivedDataPath .build/DerivedData test-without-building
+
+  contract-drift:
+    name: API contract drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare vendored contract with production
+        run: |
+          ./scripts/update-contract.sh
+          git diff --stat --exit-code -- Packages/ILKit/Sources/ILAPI/openapi.json Packages/ILKit/Contracts || {
+            echo "::warning::The production API contract changed. Run scripts/update-contract.sh, review and commit."
+          }

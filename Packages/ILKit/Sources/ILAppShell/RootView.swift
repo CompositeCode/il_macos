@@ -1,0 +1,236 @@
+import ILAuthFeature
+import ILCore
+import ILDesign
+import ILMessagesFeature
+import ILNotificationsFeature
+import ILPeopleFeature
+import ILSettingsFeature
+import SwiftUI
+
+/// The main window: sign-in, the terms and handle gates, then the app (SPECIFICATION.md 4–5).
+public struct RootView: View {
+    @Environment(AppModel.self) private var app
+    @State private var addingAccount = false
+
+    public init() {}
+
+    public var body: some View {
+        let accounts = app.accounts
+        Group {
+            if accounts.isRestoring {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let session = accounts.active, !addingAccount {
+                if let reason = session.endedReason {
+                    SessionEndedView(reason: reason) { Task { await accounts.endRevokedSession(session) } }
+                } else if session.needsTermsAcceptance {
+                    TermsGateView(session: session)
+                } else if session.needsHandle {
+                    HandleClaimView(session: session)
+                } else {
+                    MainView(addAccount: { addingAccount = true })
+                        .environment(session)
+                        .id(session.id)
+                }
+            } else {
+                SignInFlow(onCancel: addingAccount ? { addingAccount = false } : nil)
+                    .onChange(of: accounts.active?.id) { _, _ in addingAccount = false }
+            }
+        }
+        .environment(accounts)
+        .frame(minWidth: 820, minHeight: 560)
+        .task { await accounts.restore() }
+        .overlay(alignment: .bottom) {
+            if app.isMock {
+                Text("Mock API").font(.caption2).padding(4).background(.yellow.opacity(0.6), in: Capsule()).padding(6)
+                    .accessibilityIdentifier("mock-api-badge")
+            }
+        }
+    }
+}
+
+struct SessionEndedView: View {
+    let reason: String
+    let signIn: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "person.crop.circle.badge.exclamationmark").font(.largeTitle)
+            Text(message).multilineTextAlignment(.center)
+            Button("Sign In Again", action: signIn).keyboardShortcut(.defaultAction)
+        }
+        .padding(40)
+        .accessibilityIdentifier("session-ended")
+    }
+
+    private var message: String {
+        switch reason {
+        case "lapsed": "Your access has lapsed."
+        case "suspended": "Your account is suspended."
+        case "banned": "This account has been closed."
+        default: "You were signed out of this account."
+        }
+    }
+}
+
+struct MainView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(AccountManager.self) private var accounts
+    @Environment(Session.self) private var session
+    @Environment(\.openURL) private var openURL
+    @Environment(\.openSettings) private var openSettings
+    let addAccount: () -> Void
+    @State private var badge = NotificationBadge()
+    @State private var threadStack: [String] = []
+
+    var body: some View {
+        @Bindable var router = app.router
+        NavigationSplitView {
+            Sidebar(badge: badge, addAccount: addAccount)
+        } detail: {
+            NavigationStack(path: $threadStack) {
+                detail(router.selection ?? .home)
+                    .navigationDestination(for: String.self) { id in
+                        ThreadScreen(messageID: id, navigation: navigation)
+                    }
+            }
+        }
+        .task { await badge.attach(session) }
+        .onChange(of: router.openMessageID) { _, id in
+            if let id {
+                threadStack.append(id)
+                router.openMessageID = nil
+            }
+        }
+        .onChange(of: router.selection) { _, _ in threadStack = [] }
+        .onChange(of: router.webFallback) { _, url in
+            if let url { openURL(url); router.webFallback = nil }
+        }
+        .onChange(of: badge.unread) { _, count in
+            NSApplication.shared.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        }
+        .safeAreaInset(edge: .top) { banners }
+    }
+
+    @ViewBuilder private var banners: some View {
+        if session.me.standing.rawValue != "active" {
+            Label("Your account is \(session.me.standing.rawValue). Some actions are unavailable.", systemImage: "exclamationmark.octagon")
+                .frame(maxWidth: .infinity).padding(8).background(.red.opacity(0.15))
+        }
+        if case .disconnected = session.realtimeState, accounts.environment.isMock == false {
+            EmptyView()
+        }
+    }
+
+    var navigation: MessageNavigation {
+        MessageNavigation(
+            openThread: { id in threadStack.append(id) },
+            openProfile: { handle in app.router.selection = .profile(handle) },
+            openTag: { tag in app.router.selection = .tag(tag) }
+        )
+    }
+
+    @ViewBuilder func detail(_ item: SidebarItem) -> some View {
+        switch item {
+        case .home: TimelineScreen(navigation: navigation)
+        case .drafts: SavedMessagesScreen(kind: .drafts, navigation: navigation)
+        case .scheduled: SavedMessagesScreen(kind: .scheduled, navigation: navigation)
+        case .bookmarks: SavedMessagesScreen(kind: .bookmarks, navigation: navigation)
+        case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
+        case .followRequests: PlaceholderView("Follow requests", systemImage: "person.badge.clock")
+        case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
+        case .tag(let tag): TagScreen(tag: tag, navigation: navigation)
+        case .search(let query): PlaceholderView("Search for \(query)", systemImage: "magnifyingglass")
+        case .profile(let handle):
+            ProfileScreen(handle: handle, openProfile: { app.router.selection = .profile($0) }, openSettings: { openSettings() }) { person, tab in
+                ProfilePostsList(person: person, kind: tab, navigation: navigation)
+            }
+        }
+    }
+}
+
+/// A person's posts, replies or digs, using the shared message list.
+struct ProfilePostsList: View {
+    @Environment(Session.self) private var session
+    let person: PersonItem
+    let kind: String
+    let navigation: MessageNavigation
+    @State private var model: MessageListModel?
+
+    var body: some View {
+        Group {
+            if let model {
+                MessageListView(model: model, navigation: navigation, emptyTitle: "Nothing here yet", emptyImage: "text.bubble")
+            } else {
+                ProgressView().frame(maxHeight: .infinity)
+            }
+        }
+        .task {
+            let messages = session.messages
+            let id = person.id
+            let kind = kind
+            let model = MessageListModel { cursor in try await messages.userMessages(id, kind: kind, cursor: cursor) }
+            self.model = model
+            await model.reload()
+        }
+    }
+}
+
+struct Sidebar: View {
+    @Environment(AppModel.self) private var app
+    @Environment(AccountManager.self) private var accounts
+    @Environment(Session.self) private var session
+    let badge: NotificationBadge
+    let addAccount: () -> Void
+
+    var body: some View {
+        @Bindable var router = app.router
+        List(selection: $router.selection) {
+            Section("Messages") {
+                Label("Home", systemImage: "house").tag(SidebarItem.home).accessibilityIdentifier("sidebar-home")
+                Label("Drafts", systemImage: "doc.text").tag(SidebarItem.drafts).accessibilityIdentifier("sidebar-drafts")
+                Label("Scheduled", systemImage: "clock").tag(SidebarItem.scheduled).accessibilityIdentifier("sidebar-scheduled")
+                Label("Bookmarks", systemImage: "bookmark").tag(SidebarItem.bookmarks).accessibilityIdentifier("sidebar-bookmarks")
+            }
+            Section("People") {
+                Label("Explore", systemImage: "sparkle.magnifyingglass").tag(SidebarItem.explore).accessibilityIdentifier("sidebar-explore")
+                Label("My Profile", systemImage: "person.crop.circle").tag(SidebarItem.profile(session.handle))
+                    .accessibilityIdentifier("sidebar-profile")
+            }
+            Section {
+                Label("Notifications", systemImage: "bell").tag(SidebarItem.notifications)
+                    .badge(badge.unread)
+                    .accessibilityIdentifier("sidebar-notifications")
+            }
+        }
+        .safeAreaInset(edge: .top) { accountSwitcher.padding(8) }
+        .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+    }
+
+    private var accountSwitcher: some View {
+        Menu {
+            ForEach(accounts.accounts) { account in
+                Button {
+                    Task { await accounts.switchTo(accountID: account.id) }
+                } label: {
+                    if account.id == session.id { Label("\(account.displayName) @\(account.handle)", systemImage: "checkmark") }
+                    else { Text("\(account.displayName) @\(account.handle)") }
+                }
+            }
+            Divider()
+            Button("Add Account…", action: addAccount).disabled(!accounts.canAddAccount)
+            Button("Sign Out @\(session.handle)") { Task { await accounts.signOut(accountID: session.id) } }
+                .accessibilityIdentifier("sign-out")
+            Button("Sign Out of All Devices") { Task { await accounts.signOut(accountID: session.id, everywhere: true) } }
+        } label: {
+            HStack {
+                AvatarView(name: session.me.displayName, size: 26)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(session.me.displayName).font(.callout.weight(.semibold))
+                    Text("@\(session.handle)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .accessibilityIdentifier("account-switcher")
+    }
+}

@@ -1,0 +1,81 @@
+name: InterlinedList
+options:
+  bundleIdPrefix: com.interlinedlist
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+packages:
+  ILKit:
+    path: Packages/ILKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    # Phases 0–7: Sign to Run Locally (SPECIFICATION.md 15.3). Phase 8 adds Developer ID and App Store configurations.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  InterlinedList:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+    dependencies:
+      - package: ILKit
+        product: ILAppShell
+    entitlements:
+      path: App/InterlinedList.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.downloads.read-write: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: InterlinedList
+        CFBundleName: InterlinedList
+        LSApplicationCategoryType: public.app-category.social-networking
+        LSMinimumSystemVersion: "15.0"
+        NSHumanReadableCopyright: "© 2026 Composite Code LLC"
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.interlinedlist.macos
+            CFBundleURLSchemes: [interlinedlist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.interlinedlist.macos
+        PRODUCT_NAME: InterlinedList
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+  InterlinedListUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: InterlinedList
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.interlinedlist.macos.uitests
+        TEST_TARGET_NAME: InterlinedList
+        GENERATE_INFOPLIST_FILE: YES
+        # Ad-hoc signing: the test runner can't load a hardened, ad-hoc test bundle (different Team IDs).
+        ENABLE_HARDENED_RUNTIME: NO
+schemes:
+  InterlinedList:
+    build:
+      targets:
+        InterlinedList: all
+        InterlinedListUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - InterlinedListUITests

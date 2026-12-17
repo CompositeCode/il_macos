@@ -62,7 +62,7 @@ extension MockInterlinedList {
         case "deleteMeBlocksId": return safety(call, me: me, set: \.blocks, on: false)
         case "putMeMutesId": return safety(call, me: me, set: \.mutes, on: true)
         case "deleteMeMutesId": return safety(call, me: me, set: \.mutes, on: false)
-        case "postUsersIdReport": return .created(["id": .string(state.ids.next("rp")), "status": "open"])
+        case "postUsersIdReport": return .created(["report_id": .string(state.ids.next("rp")), "status": "open"])
         case "getMeFollowRequestsCount":
             return .ok(["incoming": .number(Double(state.followRequests.filter { $0.hasSuffix(">\(me)") }.count)), "outgoing": 0])
 
@@ -73,6 +73,8 @@ extension MockInterlinedList {
 
         case "getSearch": return search(call, me: me)
         case "getTagsTagMessages": return tagMessages(call, me: me)
+        case "getMeTagFollows":
+            return .ok(["data": .array((state.tagFollows[me] ?? []).sorted().map { ["tag": .string($0), "created_at": state.iso(state.now)] })])
         case "putMeTagFollowsTag", "deleteMeTagFollowsTag":
             let tag = call.segment(after: "tag-follows") ?? ""
             if call.operationID.hasPrefix("put") { state.tagFollows[me, default: []].insert(tag) }
