@@ -25,3 +25,7 @@ Packaging/output/
 *.mobileprovision
 *.provisionprofile
 .env
+
+# Generated Xcode project (run `xcodegen generate`)
+InterlinedList.xcodeproj/
+Packages/ILKit/.swiftpm/
