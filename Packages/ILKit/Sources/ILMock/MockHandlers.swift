@@ -43,7 +43,6 @@ extension MockInterlinedList {
         case "deleteMeBookmarksMessageId": return bookmark(call, me: me, on: false)
         case "getMeBookmarks": return bookmarks(call, me: me)
         case "postMessagesIdReport": return report(call, me: me)
-        case "postMessagesSplitPreview": return .ok(["targets": []])
         case "getMeDrafts": return messagesPage(call, me: me) { $0.authorID == me && $0.status == "draft" }
         case "getMeScheduled": return messagesPage(call, me: me) { $0.authorID == me && $0.status == "scheduled" }
         case "postMeDrafts": return saveDraft(call, me: me)
@@ -63,6 +62,12 @@ extension MockInterlinedList {
         case "putMeMutesId": return safety(call, me: me, set: \.mutes, on: true)
         case "deleteMeMutesId": return safety(call, me: me, set: \.mutes, on: false)
         case "postUsersIdReport": return .created(["report_id": .string(state.ids.next("rp")), "status": "open"])
+        case "getMeFollowRequests": return followRequests(call, me: me)
+        case "postMeFollowRequestsUsrApprove": return answerFollowRequest(call, me: me, approve: true)
+        case "postMeFollowRequestsUsrReject": return answerFollowRequest(call, me: me, approve: false)
+        case "deleteMeFollowersId":
+            if let user = call.segment(after: "followers") { state.follows.remove("\(user)>\(me)") }
+            return .noContent
         case "getMeFollowRequestsCount":
             return .ok(["incoming": .number(Double(state.followRequests.filter { $0.hasSuffix(">\(me)") }.count)), "outgoing": 0])
 

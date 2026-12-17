@@ -10,6 +10,7 @@ import OpenAPIRuntime
 /// mapping) and the app above them all run exactly as they do against production.
 public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
     let state = MockState()
+    let misc = MockMiscStore()
     public let realtime = MockRealtime()
 
     public init() {}
@@ -17,7 +18,7 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
     /// Builds an `APIEnvironment` wired to this mock (in-memory credentials, mock realtime).
     public func environment(appVersion: String = "0.1", build: String = "1") -> APIEnvironment {
         let realtime = self.realtime
-        return APIEnvironment(
+        var environment = APIEnvironment(
             baseURL: URL(string: "https://mock.interlinedlist.invalid")!,
             transport: self,
             credentials: InMemoryCredentialStore(),
@@ -26,6 +27,8 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
             build: build,
             isMock: true
         )
+        environment.uploader = MediaUploader { [weak self] url, _, _, _, _ in self?.completeUpload(url) }
+        return environment
     }
 
     // MARK: - Test hooks

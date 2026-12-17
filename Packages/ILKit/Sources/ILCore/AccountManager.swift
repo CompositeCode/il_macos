@@ -187,7 +187,8 @@ public final class AccountManager {
         }
         let session = Session(
             me: profile, client: client, tokens: tokens,
-            realtime: environment.realtime(client, tokens)
+            realtime: environment.realtime(client, tokens),
+            uploader: environment.uploader
         )
         sessions[account.id] = session
         activate(session)

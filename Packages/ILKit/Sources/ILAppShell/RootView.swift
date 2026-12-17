@@ -136,10 +136,10 @@ struct MainView: View {
         case .scheduled: SavedMessagesScreen(kind: .scheduled, navigation: navigation)
         case .bookmarks: SavedMessagesScreen(kind: .bookmarks, navigation: navigation)
         case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
-        case .followRequests: PlaceholderView("Follow requests", systemImage: "person.badge.clock")
+        case .followRequests: FollowRequestsScreen(openProfile: { app.router.selection = .profile($0) })
         case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
         case .tag(let tag): TagScreen(tag: tag, navigation: navigation)
-        case .search(let query): PlaceholderView("Search for \(query)", systemImage: "magnifyingglass")
+        case .search(let query): SearchScreen(initialQuery: query, navigation: navigation)
         case .profile(let handle):
             ProfileScreen(handle: handle, openProfile: { app.router.selection = .profile($0) }, openSettings: { openSettings() }) { person, tab in
                 ProfilePostsList(person: person, kind: tab, navigation: navigation)
@@ -181,6 +181,7 @@ struct Sidebar: View {
     @Environment(Session.self) private var session
     let badge: NotificationBadge
     let addAccount: () -> Void
+    @State private var followRequests = 0
 
     var body: some View {
         @Bindable var router = app.router
@@ -195,6 +196,11 @@ struct Sidebar: View {
                 Label("Explore", systemImage: "sparkle.magnifyingglass").tag(SidebarItem.explore).accessibilityIdentifier("sidebar-explore")
                 Label("My Profile", systemImage: "person.crop.circle").tag(SidebarItem.profile(session.handle))
                     .accessibilityIdentifier("sidebar-profile")
+                Label("Follow Requests", systemImage: "person.badge.clock").tag(SidebarItem.followRequests)
+                    .badge(followRequests)
+                    .accessibilityIdentifier("sidebar-follow-requests")
+                Label("Search", systemImage: "magnifyingglass").tag(SidebarItem.search(""))
+                    .accessibilityIdentifier("sidebar-search")
             }
             Section {
                 Label("Notifications", systemImage: "bell").tag(SidebarItem.notifications)
@@ -204,6 +210,7 @@ struct Sidebar: View {
         }
         .safeAreaInset(edge: .top) { accountSwitcher.padding(8) }
         .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+        .task(id: router.selection) { followRequests = (try? await session.people.followRequestCount()) ?? 0 }
     }
 
     private var accountSwitcher: some View {

@@ -149,10 +149,8 @@ struct MessagesFlowTests {
 
         var received: [String] = []
         session.hub.listen("notification.") { received.append($0.type) }
-        try await Task.sleep(for: .milliseconds(50))
         mock.simulateFollow(of: "ada", byHandle: "hedy")
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(received.contains("notification.created"))
+        #expect(await eventually { received.contains("notification.created") })
         #expect(try await session.notifications.unreadCount() == 2)
 
         try await session.notifications.markAllRead()
@@ -206,4 +204,16 @@ enum Probe {
         case nil: nil
         }
     }
+}
+
+/// Waits (up to `timeout`) for a condition that realtime delivery makes true asynchronously.
+@MainActor
+func eventually(timeout: Duration = .seconds(3), _ condition: @MainActor () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + timeout
+    while clock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return condition()
 }

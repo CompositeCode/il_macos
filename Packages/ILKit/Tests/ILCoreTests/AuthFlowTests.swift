@@ -17,7 +17,7 @@ struct AuthFlowTests {
         #expect(manager.active?.handle == "ada")
         #expect(manager.accounts.count == 1)
         #expect(manager.active?.capabilities?.can.postMessage == true)
-        #expect(manager.active?.plan?.upgradeUrl != nil)
+        #expect(manager.active?.plan?.plan == .standard)
         #expect(manager.active?.settings?.resolved.messageSoftLimit == 666)
     }
 
@@ -59,6 +59,7 @@ struct AuthFlowTests {
         _ = try await manager.signIn(email: MockAccounts.terms, password: MockAccounts.password)
         let session = try #require(manager.active)
         #expect(session.needsTermsAcceptance)
+        #expect(session.plan?.upgradeUrl != nil, "Free accounts get an upgrade link")
         try await manager.acceptTerms(session)
         #expect(!session.needsTermsAcceptance)
     }

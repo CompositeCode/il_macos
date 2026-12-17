@@ -115,6 +115,7 @@ final class MockState: @unchecked Sendable {
 
     private func seed() {
         let ada = addUser(handle: "ada", name: "Ada Lovelace", email: MockAccounts.ada, bio: "Analytical engines and **poetical science**.")
+        users[ada]?.plan = "standard" // AI features are testable as Ada; the other accounts are Free
         let grace = addUser(handle: "grace", name: "Grace Hopper", email: MockAccounts.mfa, bio: "It's easier to ask forgiveness.")
         users[grace]?.twoFactorCode = MockAccounts.twoFactorCode
         users[grace]?.recoveryCode = MockAccounts.recoveryCode
@@ -129,6 +130,8 @@ final class MockState: @unchecked Sendable {
         follows.insert("\(ada)>\(grace)")
         follows.insert("\(grace)>\(ada)")
         follows.insert("\(linus)>\(ada)")
+        let mary = addUser(handle: "mary", name: "Mary Somerville", email: "mary.s@example.com", bio: "Connexion of the physical sciences.")
+        followRequests.insert("\(mary)>\(hedy)") // Hedy (private) has a request waiting
 
         let first = post(by: grace, "Debugging tip: if it moved, it might be a moth. #history", tags: ["history"])
         _ = post(by: linus, "Chemistry is the study of bonds you can't see. #science", tags: ["science"])

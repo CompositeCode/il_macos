@@ -10,6 +10,7 @@ public final class Session: Identifiable {
     public let client: Client
     public let tokens: TokenProvider
     public let realtime: any RealtimeTransport
+    public let uploader: MediaUploader
     public let hub = RealtimeHub()
 
     public private(set) var me: Schemas.Me
@@ -23,8 +24,9 @@ public final class Session: Identifiable {
     @ObservationIgnored private var pumps: [Task<Void, Never>] = []
     @ObservationIgnored private var requestedChannels: [String: Set<String>] = [:]
 
-    public init(me: Schemas.Me, client: Client, tokens: TokenProvider, realtime: any RealtimeTransport) {
+    public init(me: Schemas.Me, client: Client, tokens: TokenProvider, realtime: any RealtimeTransport, uploader: MediaUploader = .urlSession) {
         self.id = me.id
+        self.uploader = uploader
         self.me = me
         self.client = client
         self.tokens = tokens
@@ -53,7 +55,7 @@ public final class Session: Identifiable {
 
     public func start() async {
         await reload()
-        startRealtime()
+        await startRealtime()
     }
 
     public func reload() async {
@@ -90,7 +92,7 @@ public final class Session: Identifiable {
         requestedChannels[owner] = nil
     }
 
-    private func startRealtime() {
+    private func startRealtime() async {
         let transport = realtime
         let events = transport.events()
         let states = transport.states()
@@ -109,7 +111,7 @@ public final class Session: Identifiable {
                 if case .ended(let reason) = state { self.endedReason = reason }
             }
         })
-        Task { await transport.connect(channels: []) }
+        await transport.connect(channels: [])
     }
 
     private func handleSystemEvent(_ event: RealtimeEvent) {

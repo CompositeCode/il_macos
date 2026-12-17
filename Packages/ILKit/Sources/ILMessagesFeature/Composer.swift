@@ -27,6 +27,10 @@ public struct ComposerView: View {
     @State private var draftID: String?
     @State private var request = ComposeRequest(content: "")
     @State private var action = ActionState()
+    @State private var attachments = AttachmentModel()
+    @State private var crossPost = CrossPostModel()
+    @State private var threadParts: [String] = []
+    @State private var pickingFiles = false
 
     public init(mode: Mode = .post, onPosted: @escaping (MessageItem) -> Void = { _ in }) {
         self.mode = mode
@@ -37,7 +41,8 @@ public struct ComposerView: View {
     private var isReply: Bool { if case .reply = mode { true } else { false } }
     private var tooLong: Bool { content.count > limit }
     private var canPost: Bool {
-        !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !tooLong && !action.isRunning
+        (!content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.items.isEmpty)
+            && (!tooLong || !threadParts.isEmpty) && !action.isRunning && attachments.allReady
             && session.can(isReply ? \.reply : \.postMessage)
     }
 
@@ -56,8 +61,25 @@ public struct ComposerView: View {
                 .padding(6)
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier("composer-text")
+                .onDropFiles { attachments.add(urls: $0, session: session) }
+            if !attachments.items.isEmpty { AttachmentStrip(model: attachments) }
+            if let message = attachments.error { Text(message).font(.caption).foregroundStyle(.orange) }
+            if !threadParts.isEmpty {
+                Label("Posts as a thread of \(threadParts.count) messages", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("thread-mode")
+            }
             HStack {
+                Button { pickingFiles = true } label: { Image(systemName: "photo.on.rectangle") }
+                    .buttonStyle(.borderless)
+                    .help("Add images or a video")
+                    .disabled(!session.can(\.uploadMedia))
+                    .accessibilityIdentifier("composer-attach")
                 visibilityPicker
+                WritingAssistantMenu(content: $content, extraTags: $extraTags, tightestLimit: crossPost.tightestLimit) { parts in
+                    threadParts = parts
+                    content = parts.joined(separator: "\n\n")
+                }
                 Button {
                     showOptions.toggle()
                 } label: {
@@ -66,9 +88,9 @@ public struct ComposerView: View {
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("composer-options")
                 Spacer()
-                Text("\(content.count) / \(limit)")
+                Text(crossPost.tightestLimit.map { "\(content.count) / \(limit) · networks \($0)" } ?? "\(content.count) / \(limit)")
                     .monospacedDigit()
-                    .foregroundStyle(tooLong ? .red : .secondary)
+                    .foregroundStyle(tooLong && threadParts.isEmpty ? .red : .secondary)
                     .accessibilityIdentifier("composer-counter")
             }
             if showOptions { options }
@@ -88,6 +110,15 @@ public struct ComposerView: View {
         .frame(minWidth: 480)
         .onAppear(perform: prefill)
         .task(id: content) { await autosave() }
+        .task { await crossPost.load(session: session) }
+        .task(id: "\(content)|\(crossPost.selected)") { await crossPost.refreshSplit(content: content, session: session) }
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image, .movie], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                let granted = urls.filter { $0.startAccessingSecurityScopedResource() }
+                attachments.add(urls: urls, session: session)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { granted.forEach { $0.stopAccessingSecurityScopedResource() } }
+            }
+        }
     }
 
     @ViewBuilder private var context: some View {
@@ -131,6 +162,7 @@ public struct ComposerView: View {
 
     private var options: some View {
         Form {
+            if !isReply { CrossPostSection(model: crossPost, isPublic: visibility == "public") }
             TextField("Extra tags (comma-separated, up to 10)", text: $extraTags)
                 .accessibilityIdentifier("composer-extra-tags")
             TextField("Content warning (up to 200 characters)", text: $contentWarning)
@@ -196,6 +228,25 @@ public struct ComposerView: View {
                 request.subjectID = subject.id
             default:
                 request.kind = .post
+            }
+            request.mediaIDs = attachments.mediaIDs
+            request.syndicationAccountIDs = visibility == "public" ? Array(crossPost.selected) : []
+            try await attachments.saveAltText(session: session)
+            if threadParts.count > 1 {
+                // A numbered thread: the first part, then each part replying to the previous one.
+                request.content = threadParts[0]
+                var previous = try await session.messages.compose(request)
+                onPosted(previous)
+                for part in threadParts.dropFirst() {
+                    var next = ComposeRequest(content: part)
+                    next.kind = .reply
+                    next.parentID = previous.id
+                    next.visibility = visibility
+                    next.orgID = orgID
+                    previous = try await session.messages.compose(next)
+                }
+                dismiss()
+                return
             }
             // The same idempotency key is reused if this is retried after a failure.
             let posted = try await session.messages.compose(request)

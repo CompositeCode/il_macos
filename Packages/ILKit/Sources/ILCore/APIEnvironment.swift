@@ -13,6 +13,8 @@ public struct APIEnvironment: Sendable {
     public var appVersion: String
     public var build: String
     public var isMock: Bool
+    /// Uploads a file to a presigned POST (`upload.url` + `upload.fields`, file last).
+    public var uploader: MediaUploader = .urlSession
 
     public init(
         baseURL: URL,

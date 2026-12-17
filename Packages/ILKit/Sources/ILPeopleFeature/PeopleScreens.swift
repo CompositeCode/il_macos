@@ -311,3 +311,60 @@ struct ReportSheetLite: View {
         .frame(width: 420)
     }
 }
+
+/// Incoming requests with Approve / Reject, outgoing with Withdraw (SPECIFICATION.md 10.2).
+public struct FollowRequestsScreen: View {
+    @Environment(Session.self) private var session
+    let openProfile: (String) -> Void
+    @State private var incoming = true
+    @State private var people: [PersonItem] = []
+    @State private var error: ILError?
+
+    public init(openProfile: @escaping (String) -> Void) { self.openProfile = openProfile }
+
+    public var body: some View {
+        List {
+            if let error { ErrorBanner(error) }
+            ForEach(people) { person in
+                HStack {
+                    AvatarView(name: person.displayName, size: 30)
+                    VStack(alignment: .leading) {
+                        Text(person.displayName).fontWeight(.medium)
+                        Text("@\(person.handle)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .onTapGesture { openProfile(person.handle) }
+                    Spacer()
+                    if incoming {
+                        Button("Approve") { Task { await answer(person, true) } }.accessibilityIdentifier("approve-\(person.handle)")
+                        Button("Reject") { Task { await answer(person, false) } }.accessibilityIdentifier("reject-\(person.handle)")
+                    } else {
+                        Button("Withdraw") { Task { try? await session.people.unfollow(person.id); await load() } }
+                    }
+                }
+            }
+        }
+        .overlay { if people.isEmpty && error == nil { PlaceholderView(incoming ? "No requests waiting" : "No pending requests", systemImage: "person.badge.clock") } }
+        .navigationTitle("Follow Requests")
+        .toolbar {
+            Picker("Direction", selection: $incoming) {
+                Text("Incoming").tag(true)
+                Text("Outgoing").tag(false)
+            }
+            .pickerStyle(.segmented)
+        }
+        .task(id: incoming) { await load() }
+    }
+
+    private func load() async {
+        do { people = try await session.people.followRequests(incoming: incoming); error = nil } catch { self.error = ILError.from(error) }
+    }
+
+    private func answer(_ person: PersonItem, _ approve: Bool) async {
+        do {
+            try await session.people.answerFollowRequest(person.id, approve: approve)
+            people.removeAll { $0.id == person.id }
+        } catch {
+            self.error = ILError.from(error)
+        }
+    }
+}

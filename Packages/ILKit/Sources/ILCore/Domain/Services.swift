@@ -2,8 +2,7 @@ import Foundation
 import ILAPI
 
 /// Runs a call and maps every failure to `ILError`.
-@inline(__always)
-func api<T>(_ work: () async throws -> T) async throws -> T {
+func api<T>(isolation: isolated (any Actor)? = #isolation, _ work: () async throws -> T) async throws -> T {
     do { return try await work() } catch { throw ILError.from(error) }
 }
 
@@ -39,6 +38,9 @@ public struct ComposeRequest: Sendable {
     public var subjectID: String?
     public var scheduledAt: Date?
     public var draftID: String?
+    public var mediaIDs: [String] = []
+    /// Connected accounts to cross-post to (public messages only).
+    public var syndicationAccountIDs: [String] = []
     /// Reused on retry of the same user action (Idempotency-Key, 24 h).
     public var idempotencyKey = UUID().uuidString
 
@@ -78,10 +80,13 @@ public struct MessageService: Sendable {
                 contentWarning: request.contentWarning?.isEmpty == false ? request.contentWarning : nil,
                 draftId: request.draftID,
                 kind: .init(rawValue: request.kind.rawValue),
+                mediaIds: request.mediaIDs.isEmpty ? nil : request.mediaIDs,
                 orgId: request.orgID,
                 parentId: request.parentID,
                 scheduledAt: request.scheduledAt,
                 subjectId: request.subjectID,
+                syndication: request.syndicationAccountIDs.isEmpty || request.visibility != "public" ? nil
+                    : .init(targets: request.syndicationAccountIDs.map { .init(accountId: $0) }),
                 tags: tags.isEmpty ? nil : tags,
                 visibility: .init(rawValue: request.visibility) ?? ._public
             )
@@ -265,6 +270,28 @@ public struct PeopleService: Sendable {
             guard case .case2(let people) = results else { return [] }
             return try people.data.map(PersonItem.init)
         }
+    }
+
+    /// Incoming or outgoing follow requests (`?direction=`).
+    public func followRequests(incoming: Bool) async throws -> [PersonItem] {
+        try await api {
+            try await client.getMeFollowRequests(query: .init(direction: incoming ? .incoming : .outgoing)).ok.body.json.data.map(PersonItem.init)
+        }
+    }
+
+    public func followRequestCount() async throws -> Int {
+        try await api { try await client.getMeFollowRequestsCount().ok.body.json.incoming }
+    }
+
+    public func answerFollowRequest(_ userID: String, approve: Bool) async throws {
+        try await api {
+            if approve { _ = try await client.postMeFollowRequestsUsrApprove(path: .init(usr: userID)).ok }
+            else { _ = try await client.postMeFollowRequestsUsrReject(path: .init(usr: userID)).noContent }
+        }
+    }
+
+    public func removeFollower(_ userID: String) async throws {
+        try await api { _ = try await client.deleteMeFollowersId(path: .init(id: userID)).noContent }
     }
 
     public func setMute(_ id: String, _ on: Bool) async throws {

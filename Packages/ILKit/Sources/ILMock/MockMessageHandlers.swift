@@ -306,6 +306,24 @@ extension MockInterlinedList {
         return .noContent
     }
 
+    func followRequests(_ call: MockCall, me: String) -> MockReply {
+        let incoming = (call.query["direction"] ?? "incoming") == "incoming"
+        let ids = state.followRequests.compactMap { pair -> String? in
+            let parts = pair.split(separator: ">").map(String.init)
+            return incoming ? (parts[1] == me ? parts[0] : nil) : (parts[0] == me ? parts[1] : nil)
+        }
+        return .ok(state.page(ids.sorted().map { state.profileJSON($0, viewer: me) }, cursor: nil, limit: 100))
+    }
+
+    func answerFollowRequest(_ call: MockCall, me: String, approve: Bool) -> MockReply {
+        guard let user = call.segment(after: "follow-requests"), state.followRequests.remove("\(user)>\(me)") != nil else { return .notFound }
+        if approve {
+            state.follows.insert("\(user)>\(me)")
+            return .ok(["status": "accepted"])
+        }
+        return .noContent
+    }
+
     // MARK: - Notifications
 
     func notifications(_ call: MockCall, me: String) -> MockReply {

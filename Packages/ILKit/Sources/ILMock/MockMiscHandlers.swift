@@ -1,11 +1,145 @@
 import Foundation
 import ILCore
 
+/// Media, AI, integrations and split-preview state for the mock API.
+final class MockMiscStore: @unchecked Sendable {
+    struct Media { var id: String; var owner: String; var kind: String; var purpose: String; var status = "pending"; var alt: String? }
+    struct Generation { var id: String; var owner: String; var feature: String; var output: JSONValue; var status = "done" }
+    var media: [String: Media] = [:]
+    var generations: [String: Generation] = [:]
+    var integrations: [String: [JSONValue]] = [:]
+}
+
 extension MockInterlinedList {
-    /// Routes for this feature area; return nil for operations it doesn't handle. Runs under `state.lock`.
+    /// Routes for media, AI, integrations and split preview. Runs under `state.lock`.
     func handleMisc(_ call: MockCall, me: String) -> MockReply? {
         switch call.operationID {
-        default: return nil
+        case "postMediaUploads":
+            let id = state.ids.next("md")
+            let type = call.string("content_type") ?? "image/png"
+            let kind = type.hasPrefix("video/") ? "video" : (type.hasPrefix("image/") ? "image" : "file")
+            misc.media[id] = .init(id: id, owner: me, kind: kind, purpose: call.string("purpose") ?? "message")
+            return .created([
+                "media_id": .string(id), "expires_at": state.iso(state.now.addingTimeInterval(900)),
+                "upload": ["url": .string("https://mock-uploads.invalid/raw/\(id)"), "fields": ["key": .string("raw/\(id)")]],
+            ])
+        case "getMediaId":
+            guard let id = call.segment(after: "media"), let item = misc.media[id] else { return .notFound }
+            return .ok(mediaJSON(item))
+        case "patchMediaId":
+            guard let id = call.segment(after: "media"), misc.media[id] != nil else { return .notFound }
+            misc.media[id]?.alt = call.string("alt_text")
+            return .ok(mediaJSON(misc.media[id]!))
+        case "getIntegrations":
+            return .ok(["data": .array(misc.integrations[me] ?? defaultIntegrations(me))])
+        case "postMessagesSplitPreview":
+            let content = call.string("content") ?? ""
+            let ids = call.body?["account_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let accounts = (misc.integrations[me] ?? defaultIntegrations(me)).filter { ids.contains($0["id"]?.stringValue ?? "") }
+            let targets: [JSONValue] = accounts.map { account in
+                let limit = account["char_limit"]?.intValue ?? 500
+                let parts = Self.split(content, limit: limit)
+                return ["account_id": account["id"] ?? nil, "platform": account["platform"] ?? "mastodon",
+                        "limit": .number(Double(limit)), "length": .number(Double(content.count)),
+                        "part_count": .number(Double(parts.count)), "parts": .array(parts.map(JSONValue.string))]
+            }
+            return .ok(["targets": .array(targets)])
+        case "getAiStatus":
+            let standard = state.users[me]?.plan == "standard"
+            var status: [String: JSONValue] = ["enabled": .bool(standard),
+                                               "features": ["compose_assist", "suggest_tags", "alt_text", "generate_list", "generate_document", "schedule_series", "convert"]]
+            if standard { status["remaining_today"] = 50 } else {
+                status["reason"] = "plan_required"
+                status["upgrade_url"] = "https://interlinedlist.com/upgrade"
+            }
+            return .ok(.object(status))
+        case "postAiPreview":
+            guard state.users[me]?.plan == "standard" else { return .error(403, "plan_required", "AI is a Standard feature.") }
+            let feature = call.string("feature") ?? ""
+            let text = call.body?["input"]?.stringValue ?? call.body?["input"]?["text"]?.stringValue ?? ""
+            let action = call.body?["options"]?["action"]?.stringValue ?? "rewrite"
+            let output = Self.aiOutput(feature: feature, action: action, text: text)
+            let id = state.ids.next("gen")
+            misc.generations[id] = .init(id: id, owner: me, feature: feature, output: output)
+            var reply = MockReply(status: 202, body: ["generation_id": .string(id), "channel": "user"])
+            if let preview = output.stringValue {
+                let half = preview.index(preview.startIndex, offsetBy: preview.count / 2)
+                reply = reply.with(event: "ai.delta", data: ["generation_id": .string(id), "seq": 0, "text": .string(String(preview[..<half]))])
+                    .with(event: "ai.delta", data: ["generation_id": .string(id), "seq": 1, "text": .string(String(preview[half...]))])
+            }
+            return reply.with(event: "ai.done", data: ["generation_id": .string(id), "feature": .string(feature), "output": output])
+        case "getAiGenerationsId":
+            guard let id = call.segment(after: "generations"), let generation = misc.generations[id] else { return .notFound }
+            return .ok(["generation_id": .string(id), "feature": .string(generation.feature), "status": .string(generation.status),
+                        "output": generation.output, "created_at": state.iso(state.now)])
+        default:
+            return nil
         }
+    }
+
+    private func mediaJSON(_ item: MockMiscStore.Media) -> JSONValue {
+        let ready = item.status == "ready"
+        return [
+            "id": .string(item.id), "kind": .string(item.kind), "status": .string(item.status), "purpose": .string(item.purpose),
+            "url": ready ? .string("https://mock-media.invalid/\(item.id)") : nil,
+            "preview_url": ready ? .string("https://mock-media.invalid/\(item.id)/preview") : nil,
+            "alt_text": .optional(item.alt), "is_private": false, "mime": nil, "bytes": nil, "width": nil, "height": nil,
+            "duration_seconds": nil, "blurhash": nil, "variants": nil, "created_at": state.iso(state.now),
+        ]
+    }
+
+    private func defaultIntegrations(_ me: String) -> [JSONValue] {
+        guard state.users[me]?.handle == "ada" else { return [] }
+        func account(_ id: String, _ platform: String, _ handle: String, limit: Int, isDefault: Bool) -> JSONValue {
+            ["id": .string(id), "platform": .string(platform), "handle": .string(handle), "display": .string(handle),
+             "health": "ok", "is_default": .bool(isDefault), "char_limit": .number(Double(limit)), "scopes": [],
+             "avatar_url": nil, "created_at": nil, "instance_host": nil, "last_verified_at": nil, "token_expires_at": nil]
+        }
+        return [account("sa_0000000000000000000000000M", "mastodon", "@ada@hachyderm.io", limit: 500, isDefault: true),
+                account("sa_0000000000000000000000000B", "bluesky", "ada.bsky.social", limit: 300, isDefault: false)]
+    }
+
+    static func split(_ text: String, limit: Int) -> [String] {
+        guard text.count > limit else { return [text] }
+        var parts: [String] = []
+        var current = ""
+        for word in text.split(separator: " ") {
+            if current.count + word.count + 1 > limit - 6, !current.isEmpty {
+                parts.append(current)
+                current = ""
+            }
+            current += (current.isEmpty ? "" : " ") + word
+        }
+        if !current.isEmpty { parts.append(current) }
+        return parts.enumerated().map { "\($0.element) \($0.offset + 1)/\(parts.count)" }
+    }
+
+    /// Deterministic stand-ins for the AI features.
+    static func aiOutput(feature: String, action: String, text: String) -> JSONValue {
+        switch (feature, action) {
+        case ("suggest_tags", _):
+            let words = text.lowercased().split { !$0.isLetter }.filter { $0.count > 4 }.prefix(3).map(String.init)
+            return ["tags": .array(words.map(JSONValue.string))]
+        case ("compose_assist", "make_thread"):
+            return ["parts": .array(split(text, limit: 120).map(JSONValue.string))]
+        case ("compose_assist", "tighten"):
+            return .string(text.split(separator: " ").prefix(8).joined(separator: " "))
+        case ("compose_assist", "expand"):
+            return .string(text + " Here is a little more detail to round it out.")
+        case ("compose_assist", "fix_grammar"):
+            return .string(text.prefix(1).uppercased() + text.dropFirst() + (text.hasSuffix(".") ? "" : "."))
+        default:
+            return .string("Rewritten: " + text)
+        }
+    }
+
+    /// The mock's "S3": marks the upload processed and announces `media.ready`.
+    func completeUpload(_ url: URL) {
+        let id = url.lastPathComponent
+        let isFile: Bool = state.lock.withLock {
+            misc.media[id]?.status = "ready"
+            return misc.media[id]?.kind == "file"
+        }
+        if !isFile { realtime.emit(channel: "user", type: "media.ready", data: ["id": .string(id)]) }
     }
 }
