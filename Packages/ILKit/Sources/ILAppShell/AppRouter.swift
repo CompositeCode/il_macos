@@ -11,6 +11,7 @@ public enum SidebarItem: Hashable, Sendable {
     case explore
     case followRequests
     case notifications
+    case directMessages(startWith: String?)
     case profile(String)
     case tag(String)
     case search(String)
@@ -32,6 +33,7 @@ public final class AppRouter {
         case .profile(let handle): selection = .profile(handle); openMessageID = nil
         case .message(_, let id): openMessageID = id
         case .tag(let tag): selection = .tag(tag); openMessageID = nil
+        case .conversation: selection = .directMessages(startWith: nil)
         default:
             // Screens that arrive in later phases open on the website for now.
             webFallback = Self.webURL(for: route)

@@ -53,6 +53,7 @@ public struct ProfileScreen<Posts: View>: View {
     let posts: (PersonItem, String) -> Posts
     let openProfile: (String) -> Void
     let openSettings: () -> Void
+    let message: ((PersonItem) -> Void)?
     @State private var person: PersonItem?
     @State private var tab = "posts"
     @State private var people: [PersonItem] = []
@@ -61,8 +62,10 @@ public struct ProfileScreen<Posts: View>: View {
     @State private var confirmBlock = false
 
     public init(handle: String, openProfile: @escaping (String) -> Void, openSettings: @escaping () -> Void,
+                message: ((PersonItem) -> Void)? = nil,
                 @ViewBuilder posts: @escaping (PersonItem, String) -> Posts) {
         self.handle = handle
+        self.message = message
         self.posts = posts
         self.openProfile = openProfile
         self.openSettings = openSettings
@@ -138,6 +141,11 @@ public struct ProfileScreen<Posts: View>: View {
                 if person.id == session.id {
                     Button("Edit Profile", action: openSettings).accessibilityIdentifier("edit-profile")
                 } else {
+                    if let message {
+                        Button("Message") { message(person) }
+                            .disabled(!session.can(\.sendDm))
+                            .accessibilityIdentifier("profile-message")
+                    }
                     FollowButton(person: Binding(get: { self.person ?? person }, set: { self.person = $0 }))
                     moreMenu(person)
                 }

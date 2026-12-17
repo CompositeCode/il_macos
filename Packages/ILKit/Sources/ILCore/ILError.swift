@@ -72,9 +72,16 @@ public struct ILError: Error, Equatable, Sendable, LocalizedError {
     static func fromEnvelope(status: Int, data: Data, retryAfter: TimeInterval?) -> ILError {
         if let envelope = try? JSONDecoder().decode(Schemas._Error.self, from: data) {
             var fields: [String: String] = [:]
-            if let container = envelope.error.details?.additionalProperties["fields"]?.value as? [String: (any Sendable)?] {
-                for (key, value) in container {
-                    if let text = value as? String { fields[key] = text }
+            // `details.fields` is a map (`{path: message}`) on validation errors and a list
+            // (`[{field|path, code, message}]`) on some others, such as `dm_not_allowed`.
+            if let details = try? JSONDecoder().decode(JSONValue.self, from: data)["error"]?["details"]?["fields"] {
+                if let map = details.objectValue {
+                    for (key, value) in map { fields[key] = value.stringValue ?? value["message"]?.stringValue ?? value.jsonString() }
+                } else if let list = details.arrayValue {
+                    for item in list {
+                        let key = item["field"]?.stringValue ?? item["path"]?.stringValue ?? item["code"]?.stringValue ?? "_"
+                        fields[key] = item["message"]?.stringValue ?? item["code"]?.stringValue ?? ""
+                    }
                 }
             }
             return ILError(

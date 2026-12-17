@@ -1,4 +1,5 @@
 import ILAuthFeature
+import ILDirectMessagesFeature
 import ILCore
 import ILDesign
 import ILMessagesFeature
@@ -80,12 +81,13 @@ struct MainView: View {
     @Environment(\.openSettings) private var openSettings
     let addAccount: () -> Void
     @State private var badge = NotificationBadge()
+    @State private var dmBadge = DMUnreadBadge()
     @State private var threadStack: [String] = []
 
     var body: some View {
         @Bindable var router = app.router
         NavigationSplitView {
-            Sidebar(badge: badge, addAccount: addAccount)
+            Sidebar(badge: badge, dmBadge: dmBadge, addAccount: addAccount)
         } detail: {
             NavigationStack(path: $threadStack) {
                 detail(router.selection ?? .home)
@@ -94,7 +96,10 @@ struct MainView: View {
                     }
             }
         }
-        .task { await badge.attach(session) }
+        .task {
+            await badge.attach(session)
+            await dmBadge.attach(session)
+        }
         .onChange(of: router.openMessageID) { _, id in
             if let id {
                 threadStack.append(id)
@@ -105,7 +110,8 @@ struct MainView: View {
         .onChange(of: router.webFallback) { _, url in
             if let url { openURL(url); router.webFallback = nil }
         }
-        .onChange(of: badge.unread) { _, count in
+        .onChange(of: badge.unread + dmBadge.unread) { _, count in
+            // Dock badge: unread notifications plus unread DMs (the push badge rule, #543).
             NSApplication.shared.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
         }
         .safeAreaInset(edge: .top) { banners }
@@ -138,10 +144,14 @@ struct MainView: View {
         case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
         case .followRequests: FollowRequestsScreen(openProfile: { app.router.selection = .profile($0) })
         case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
+        case .directMessages(let userID):
+            DirectMessagesScreen(openProfile: { app.router.selection = .profile($0) }, badge: dmBadge, startConversationWith: userID)
+                .id(userID ?? "inbox")
         case .tag(let tag): TagScreen(tag: tag, navigation: navigation)
         case .search(let query): SearchScreen(initialQuery: query, navigation: navigation)
         case .profile(let handle):
-            ProfileScreen(handle: handle, openProfile: { app.router.selection = .profile($0) }, openSettings: { openSettings() }) { person, tab in
+            ProfileScreen(handle: handle, openProfile: { app.router.selection = .profile($0) }, openSettings: { openSettings() },
+                          message: { app.router.selection = .directMessages(startWith: $0.id) }) { person, tab in
                 ProfilePostsList(person: person, kind: tab, navigation: navigation)
             }
         }
@@ -180,6 +190,7 @@ struct Sidebar: View {
     @Environment(AccountManager.self) private var accounts
     @Environment(Session.self) private var session
     let badge: NotificationBadge
+    let dmBadge: DMUnreadBadge
     let addAccount: () -> Void
     @State private var followRequests = 0
 
@@ -201,6 +212,11 @@ struct Sidebar: View {
                     .accessibilityIdentifier("sidebar-follow-requests")
                 Label("Search", systemImage: "magnifyingglass").tag(SidebarItem.search(""))
                     .accessibilityIdentifier("sidebar-search")
+            }
+            Section("Direct Messages") {
+                Label("Messages", systemImage: "bubble.left.and.bubble.right").tag(SidebarItem.directMessages(startWith: nil))
+                    .badge(dmBadge.unread)
+                    .accessibilityIdentifier("sidebar-messages-dm")
             }
             Section {
                 Label("Notifications", systemImage: "bell").tag(SidebarItem.notifications)
