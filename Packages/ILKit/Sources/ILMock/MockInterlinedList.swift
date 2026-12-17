@@ -11,6 +11,7 @@ import OpenAPIRuntime
 public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
     let state = MockState()
     let misc = MockMiscStore()
+    let account = MockAccountStore()
     public let realtime = MockRealtime()
 
     public init() {}
