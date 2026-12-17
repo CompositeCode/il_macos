@@ -38,14 +38,14 @@ Build a native macOS application that gives InterlinedList members the same crea
 - **Connecting, reconnecting, verifying or disconnecting cross-posting and integration accounts** (Mastodon, Bluesky, LinkedIn, X, GitHub). All of these are managed on the website so there is one place to manage them; the app links there (Section 13.7).
 - Writing or editing blog posts in a blog-specific UI. Publishing a document as a blog post is a document action and stays in Documents (Section 7.12).
 - Admin and moderator tools (`/v1/admin/*`). See `decisions.md`.
-- Mac App Store, TestFlight, Homebrew cask or any distribution other than a signed `.pkg`.
+- Homebrew cask or any distribution other than the two channels in Section 16 (Developer ID `.pkg`, with `.dmg` as the fallback, and the Mac App Store).
 
 ### 1.3 Goals
 
 1. Feel like a Mac app, not a wrapped web page: sidebar navigation, toolbars, menus, keyboard shortcuts, multiple windows, drag and drop, Services, Quick Look, native text editing, system light/dark appearance.
 2. Never lose user work: autosave, offline drafts, conflict handling that mirrors the server's own rules (If-Match, `409 conflicts[]`, sync conflicts).
 3. Respect every server-side limit and plan rule and surface them before the user hits them, using `/v1/limits`, `/v1/me/plan` and `/v1/me/capabilities` rather than hard-coded numbers.
-4. When the app is distributed (after beta), install with a standard `.pkg` downloaded from interlinedlist.com; uninstall by dragging the app to the Trash. Until then the app is built and run from source.
+4. When the app is distributed (after beta), offer **two channels** from one codebase: a Developer ID–signed, notarized `.pkg` downloaded from interlinedlist.com (a `.dmg` if the `.pkg` proves troublesome), and the **Mac App Store**. Either way, uninstalling is dragging the app to the Trash. Until then the app is built and run from source (or installed from TestFlight, D-28).
 
 ### 1.4 Non-goals
 
@@ -69,17 +69,17 @@ Build a native macOS application that gives InterlinedList members the same crea
 | Collaborative editing | **Recommended (D-22):** live co-editing from the first release through the y-crdt (Yrs) Swift bindings, building the y-prosemirror tree described by `/v1/doc-schema.json`, with Markdown writes only for new documents. De-risked by spike S-1 in Phase 0. | The server stores documents as Yjs (`XmlFragment 'default'`, v1 update encoding). Markdown writes can overwrite live web edits (A-9) and documents now carry live embeds, so editing through Yjs is the only path that can't lose other people's work (7.3). |
 | Markdown rendering (read) | swift-markdown (Apple) → `AttributedString`, with a small HTML-free renderer | Messages, blog posts, bios and comments are lightweight Markdown. |
 | Packages | Swift Package Manager only | No CocoaPods/Carthage. |
-| Updates | Sparkle 2 (Phase 9, after the installer exists), EdDSA-signed appcast, updates delivered as notarized, signed `.pkg` or app archive | Keeps auto-update without the App Store; Sparkle installs nothing outside the app bundle, so Trash-uninstall still works. |
+| Updates | Sparkle 2 in the **Developer ID build only** (Phase 9), EdDSA-signed appcast on interlinedlist.com; the App Store build updates through the App Store and contains no Sparkle code (`DIRECT_DISTRIBUTION` compile flag) | Keeps auto-update for the direct channel; Sparkle installs nothing outside the app bundle, so Trash-uninstall still works. |
 
 ### 2.1 Identifiers
 
 | Item | Value (confirmed) |
 |---|---|
 | Product name | InterlinedList |
-| Bundle ID | `com.compositecode.interlinedlist` — **reopened**: the core team's APNs issue (#548) recommends one `com.interlinedlist.*` prefix shared with the iOS app (`com.interlinedlist.ios`) in a single Apple team. See `decisions.md` D-21. |
+| Bundle ID | `com.interlinedlist.macos` — adopted provisionally for Phase 0 per the D-21 recommendation (one `com.interlinedlist.*` prefix and one Apple team with the iOS app). Both distribution channels use the same bundle ID. Confirm before beta, while changing it is still free. |
 | URL scheme | `interlinedlist://` (reserved; `interlinedlist://oauth/{provider}` is the standard `return_to` if account linking ever moves into the app). In-app navigation from notifications, pushes and pasted links uses the object's `route` or its `https://interlinedlist.com` URL, matched against the Links guide's URL patterns (Section 4.4). |
 | Universal links | `https://interlinedlist.com/…` links opened in the app (Phase 9; needs the site to serve `apple-app-site-association`, core team issue #549, Section 17.6 A-3) |
-| Keychain service | `com.compositecode.interlinedlist.auth` |
+| Keychain service | `com.interlinedlist.macos.auth` |
 | API `client_kind` | `macos` |
 | API `device_label` | `"InterlinedList for Mac on <Computer Name>"`, truncated to 80 chars (accepted but not stored or shown by the server yet; Sessions shows devices by `client_kind`) |
 
@@ -925,7 +925,7 @@ Subscribing to a blog by email (`POST /v1/blog/subscribe`) is offered as one **S
 
 ## 15. Security, privacy and entitlements
 
-### 15.1 App Sandbox (enabled, even though we are not on the App Store)
+### 15.1 App Sandbox (required for the Mac App Store; used for both channels)
 
 | Entitlement | Why |
 |---|---|
@@ -950,19 +950,40 @@ No `network.server`, no temporary exceptions, no Apple Events automation.
 
 ### 15.3 Code signing
 
-**Development and beta (Phases 0–7):** no Apple Developer ID signing. Xcode builds use **Sign to Run Locally** (ad-hoc), with App Sandbox and Hardened Runtime switched on from the start so nothing changes in behaviour when real signing arrives. Each developer and beta tester builds and runs the app from source in Xcode. Remote push isn't available in these builds.
+**Development and beta (Phases 0–7):** Xcode builds use **Sign to Run Locally** (ad-hoc), with App Sandbox and Hardened Runtime switched on from the start so nothing changes in behaviour when real signing arrives. Remote push isn't available in these builds. If D-28 brings TestFlight forward, beta builds are also signed for the App Store channel and distributed through TestFlight.
 
-**Distribution (Phase 8):**
+**Distribution (Phase 8):** one Xcode project, two release configurations.
 
-- **Developer ID Application** certificate for the `.app`, **Developer ID Installer** certificate for the `.pkg` (team: CompositeCode's Apple Developer account).
-- Hardened Runtime on, no exceptions.
-- Developer ID provisioning profile embedded (needed for push).
+| | `Release-Direct` (Developer ID) | `Release-AppStore` |
+|---|---|---|
+| App certificate | Developer ID Application | Apple Distribution |
+| Package certificate | Developer ID Installer (`.pkg`); none for `.dmg` | Mac Installer Distribution (upload package) |
+| Provisioning profile | Developer ID (push, associated domains) | Mac App Store distribution |
+| Notarization | `notarytool` + `stapler` | Done by App Store processing |
+| Compile flags | `DIRECT_DISTRIBUTION` (Sparkle, website upgrade link) | `APP_STORE` (no Sparkle; purchasing per D-27) |
+| Entitlements | Identical sandbox entitlements; `aps-environment` = production | Same |
+
+Both configurations use the same bundle ID, team and APNs key, so one push setup serves both channels (core team #548).
+
+### 15.4 What the Apple Developer account must provide
+
+| Item | Notes | Secret? | Where it lives |
+|---|---|---|---|
+| Team ID and membership type (Organization with D-U-N-S recommended, so the seller is a company name) | Same team as the iOS app (D-9) | No | `project.yml`, `decisions.md` |
+| Account Holder access | Only the Account Holder can create Developer ID certificates | — | — |
+| Free Apps agreement (Paid Apps + tax + banking only if D-27 chooses in-app purchase) | Required for any App Store listing | No | App Store Connect |
+| Explicit App ID `com.interlinedlist.macos` with **Push Notifications** and **Associated Domains** | Registered once, used by both channels | No | Developer portal |
+| Certificates: Apple Development, Developer ID Application, Developer ID Installer, Apple Distribution, Mac Installer Distribution | Private keys stay in a Mac Keychain; CI gets exported `.p12` files | **Yes** (`.p12` + password) | GitHub Actions secrets |
+| APNs auth key (`.p8`) and Key ID | One key for macOS and iOS | **Yes** | InterlinedList core team (#548), never this repo |
+| App Store Connect API key (`.p8`), Key ID, Issuer ID (Developer or App Manager role) | Notarization, uploads, TestFlight from CI | **Yes** | GitHub Actions secrets |
+| Provisioning profiles: Mac Development (with each dev Mac's provisioning UDID), Developer ID, Mac App Store | Push and associated domains need a profile even outside the store | No (but keep out of git) | CI secrets / local Xcode |
+| App Store Connect app record | Name, SKU, bundle ID, category (Social Networking), price (free), privacy policy and support URLs, App Privacy answers, age rating, export compliance (`ITSAppUsesNonExemptEncryption = NO`: HTTPS only), screenshots, description, review notes and demo account (#546) | No | App Store Connect |
 
 ---
 
-## 16. Distribution: `.pkg` installer and Trash uninstall
+## 16. Distribution: Developer ID (`.pkg`, or `.dmg`) and the Mac App Store
 
-> **Not part of the beta.** This section describes Phase 8, which starts once the app has run well in beta. The installer will be published on [interlinedlist.com](https://interlinedlist.com); the page and timing aren't decided yet (`decisions.md` D-20). Until then there is no signing, notarization or installer work.
+> **Not part of the build phases.** This section describes Phase 8, which starts once the app has run well in beta. There are two channels from the same code and bundle ID: the **Developer ID** download published on [interlinedlist.com](https://interlinedlist.com) (page and timing: D-20), packaged as a `.pkg` (16.1–16.2) with a `.dmg` as the fallback (16.5), and the **Mac App Store** (16.6). Until Phase 8 there is no signing, notarization or packaging work, except TestFlight if D-28 brings it forward.
 
 ### 16.1 Build pipeline
 
@@ -1016,15 +1037,37 @@ The app's **Settings → Account** offers **Sign out of all accounts and erase l
 
 ### 16.3 Versioning and updates
 
-- Semantic version `MAJOR.MINOR.PATCH` in `CFBundleShortVersionString`; monotonically increasing build number in `CFBundleVersion`.
+- Semantic version `MAJOR.MINOR.PATCH` in `CFBundleShortVersionString`; monotonically increasing build number in `CFBundleVersion`, shared by both channels (App Store Connect requires it to increase with every upload).
 - During beta, versions are git tags on `CompositeCode/il_macos` (`v0.x.y-beta.n`) so testers can check out and build a known version.
-- From Phase 8, the notarized `.pkg` and its SHA-256 are published on interlinedlist.com (page to be decided).
-- Phase 9: Sparkle 2 appcast hosted alongside the installer on interlinedlist.com; updates are EdDSA-signed and notarized.
+- From Phase 8, the notarized `.pkg` (or `.dmg`) and its SHA-256 are published on interlinedlist.com, and the same version is submitted to the Mac App Store.
+- Phase 9: Sparkle 2 appcast for the Developer ID channel, hosted alongside the download; the App Store channel updates through the App Store.
 
 ### 16.4 CI (GitHub Actions, macOS runner)
 
-- On every push and PR, from Phase 0: unsigned build, unit tests, snapshot tests, SwiftLint, OpenAPI drift check (fetch `openapi.json`, diff against the vendored copy, fail with a summary if endpoints used by the app changed).
-- From Phase 8, on tag `v*` (non-beta): archive, sign, `pkgbuild`/`productbuild`, notarize, staple, and stage the `.pkg` for publishing on interlinedlist.com. Signing identities and the notary API key live in GitHub encrypted secrets and a temporary keychain.
+- On every push and PR, from Phase 0: generate the project (`xcodegen`), unsigned build, unit tests, end-to-end UI tests against the in-process mock API (18), OpenAPI drift check against production.
+- From Phase 8, on tag `v*` (non-beta): two jobs from one commit. **Direct:** archive `Release-Direct`, sign, `pkgbuild`/`productbuild` (or `create-dmg`), notarize, staple, stage for interlinedlist.com. **App Store:** archive `Release-AppStore`, export with `method: app-store-connect`, upload with the App Store Connect API key, and submit to TestFlight. Signing identities and API keys live in GitHub encrypted secrets and a temporary keychain.
+
+### 16.5 `.dmg` fallback for the Developer ID channel
+
+If the `.pkg` causes trouble (installer prompts, Gatekeeper friction, admin-rights requirements on managed Macs), switch the direct download to a `.dmg`. Nothing else in the app changes.
+
+- `hdiutil create -volname InterlinedList -srcfolder <staging> -format UDZO` (or `create-dmg` for a background image), with `InterlinedList.app` and an `Applications` symlink so people drag to install.
+- Sign the `.dmg` with the **Developer ID Application** certificate, notarize it with `notarytool`, staple it.
+- Uninstall is unchanged: drag the app to the Trash. A `.dmg` leaves no installer receipt, so it's slightly cleaner than the `.pkg`.
+- Switching costs one CI step; it's recorded in `decisions.md` D-16.
+
+### 16.6 Mac App Store channel
+
+- **Build:** `Release-AppStore` configuration, same sandbox entitlements, no Sparkle, `APP_STORE` compile flag. Uploaded as a signed installer package produced by Xcode's export (not the Developer ID `.pkg`).
+- **TestFlight for Mac:** every App Store upload can go to internal and external testers, which also gives beta testers a way to install without building from source (D-28).
+- **App Review requirements** the plan must meet before the first submission:
+  - In-app account deletion (guideline 5.1.1(v)): Section 13.2; known issue A-8 must be fixed.
+  - User-generated content (1.2): terms/EULA acceptance (5.1), report, block and mute (10.4, 9.4), a published moderation contact (core team #550, done).
+  - Purchasing Standard (3.1.1): the App Store build can't send people to the website to buy a digital subscription outside storefronts that allow it. D-27 chooses between in-app purchase (reusing the core team's App Store subscription work, #551–#554) and hiding the upgrade path in the App Store build.
+  - Demo account with Standard and sample content for the reviewer (#546).
+  - Privacy: App Privacy answers matching Section 15.2; privacy policy URL.
+  - No Sign in with Apple requirement: the app offers no third-party sign-in (guideline 4.8).
+- **Listing:** name, subtitle, description, keywords, Mac screenshots, category, age rating (user-generated content), support and marketing URLs.
 
 ---
 
@@ -1054,7 +1097,7 @@ The work runs in three stages: **build** (Phases 0–6), **beta** (Phase 7), the
 | **5 — Send to…, AI series, Organizations** | Section 12 in full (all sources and targets, add to existing, copy or live embed, field mapping, Enhance with AI, Undo, drag and drop, slash commands and paste-to-embed in documents); Message and Article series (6.2); Section 10.5 Organizations window, members, invitations, Org feed (if D-24 is yes). | 1, 3, 4 | Section 19 checklists for Send to…, AI and Organizations |
 | **6 — Settings and completion** | The rest of Section 13: Profile, Account (email, password, 2FA, sessions, accounts on this device, push devices, delete account), Subscription and upgrade, Notifications matrix, Integrations (view-only), Developer (tokens, webhooks, usage), Data (export, import); Help menu; full accessibility and keyboard pass; Section 19 complete. | 1–5 | Every Section 19 checklist passes; **feature-complete beta** tagged `v0.9.0-beta.1` |
 | **7 — Beta operation** | The team uses the app daily against production, built from source. Fix bugs, tune performance, VoiceOver and keyboard-only audit, polish menus and shortcuts, check memory and energy use, follow the developer changelog. Issues tracked in this repo. | 6 | The owner judges the beta stable for daily use; no open data-loss or crash bugs; accessibility audit passes |
-| **8 — Sign, package and distribute (1.0)** | Apple Developer ID signing, provisioning profile with push, remote push (#548), notarization, the `.pkg` installer (Section 16), Trash-uninstall verification on a clean Mac, release CI job, publishing on interlinedlist.com. | 7, D-9, D-20 | A notarized `.pkg` from interlinedlist.com installs on a clean Mac, runs, receives a push while closed, and uninstalls by dragging to the Trash; **1.0 released** |
+| **8 — Sign, package and distribute (1.0)** | Apple account setup (15.4); both release configurations; remote push (#548); Developer ID channel: notarization, the `.pkg` installer (or `.dmg`, 16.5), Trash-uninstall verification on a clean Mac, publishing on interlinedlist.com; App Store channel: app record, App Review requirements (16.6), purchasing per D-27, TestFlight, submission; release CI jobs. | 7, D-9, D-20, D-27 | A notarized download from interlinedlist.com installs on a clean Mac, runs, receives a push while closed, and uninstalls by dragging to the Trash; the same version is approved on the Mac App Store; **1.0 released** |
 | **9 — After 1.0** | Sparkle auto-updates, universal links (#549), Quick Look and Services, opt-in Spotlight indexing of own documents and lists, localisation, and anything D-22/D-24/D-25 defer. | 8 | Update 1.0 → 1.x via Sparkle keeps Trash uninstall working |
 | **Later** | Desktop folder sync for documents (7.13), widgets, Shortcuts / App Intents ("Post a message", "Add row to list"). | — | — |
 
@@ -1136,11 +1179,12 @@ Open questions and pending decisions are tracked in [`decisions.md`](decisions.m
 - **Unit tests:** `ILClient` (refresh races, idempotency key reuse, If-Match, error mapping), schema validation and visibility-rule evaluation (table-driven from the help page's operator table), Markdown toolbar transforms, CSV/TSV paste parsing, limit pre-checks.
 - **Contract tests:** decode recorded responses into the generated types for every endpoint the app uses; a nightly job against a test account on production (read-mostly operations within the `read` rate class, plus create-then-delete of own content), using the core team's test accounts once #546 lands. CI also diffs the vendored `openapi.json` and `asyncapi.json` against production and fails on changes to operations or events the app uses.
 - **Realtime tests:** a scripted AppSync Events test double covering connect, ticket refresh at 40 s, `subscribe_error`, keep-alive timeout, sleep/wake reconnect, catch-up and `session.revoked`.
-- **UI tests (XCUITest):** sign-in + 2FA, compose/edit/delete message (including a cross-posted one), follow/unfollow, start a DM / send / edit within 15 min / delete for me / restore, open a notification to its target, create/edit/delete document, create list → add field → add rows → change type with Check rows → delete/restore.
+- **End-to-end tests (XCUITest), written with each feature as it's built:** the UI-test target launches the real app with `-ILMockAPI` (or `IL_API_MODE=mock`). The app then swaps its HTTP transport for **`MockInterlinedList`**, an in-process fake of the InterlinedList API (`ILMock` package) that keeps state for a session: accounts, two-factor, terms, messages, people, notifications, DMs, documents, lists and so on, answering with the same JSON shapes and error envelopes as production. Each feature phase adds its endpoints to the fake and its flows to the suite: sign-in + 2FA + terms gate, compose / edit / delete a message, reply, dig, push, bookmark, follow / unfollow, start a DM and send / edit / delete, open a notification to its target, create / edit / delete a document, create a list → add field → add rows → change type with Check rows → delete / restore, and so on. The same suite can run against production with `IL_API_MODE=live` and a test account (#546) for smoke tests.
+- **Package tests:** each Swift package has unit tests (`swift test`) that run without the app: client, auth, decoding, router, view models against the mock.
 - **Snapshot tests:** key views in light/dark, Free/Standard, restricted standing, unverified email.
 - **Performance:** 50k-row list load and scroll, 2 MB document open and typing latency (< 16 ms per keystroke), timeline with 1,000 messages.
 - **Accessibility:** VoiceOver labels for every control and media alt text, full keyboard operation, Dynamic Type–style text size scaling, Increase Contrast, Reduce Motion.
-- **Packaging test (Phase 8):** on a clean macOS 15 VM — install the `.pkg`, launch, sign in, quit, drag to Trash, confirm no running processes, no LaunchAgents, nothing under `/Library` or `~/Library/LaunchAgents`.
+- **Packaging tests (Phase 8):** on a clean macOS 15 VM: install the `.pkg` (or open the `.dmg` and drag), launch, sign in, quit, drag to Trash, confirm no running processes, no LaunchAgents, nothing under `/Library` or `~/Library/LaunchAgents`. App Store channel: install from TestFlight, then the same uninstall check.
 
 ---
 
