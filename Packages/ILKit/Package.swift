@@ -42,12 +42,16 @@ let package = Package(
         .target(name: "ILPeopleFeature", dependencies: featureDeps),
         .target(name: "ILNotificationsFeature", dependencies: featureDeps),
         .target(name: "ILSettingsFeature", dependencies: featureDeps),
+        .target(name: "ILDirectMessagesFeature", dependencies: featureDeps),
+        .target(name: "ILDocumentsFeature", dependencies: featureDeps),
+        .target(name: "ILListsFeature", dependencies: featureDeps),
         .target(
             name: "ILAppShell",
             dependencies: [
                 "ILCore", "ILDesign", "ILMock",
                 "ILAuthFeature", "ILMessagesFeature", "ILPeopleFeature",
                 "ILNotificationsFeature", "ILSettingsFeature",
+                "ILDirectMessagesFeature", "ILDocumentsFeature", "ILListsFeature",
             ]
         ),
         .testTarget(name: "ILCoreTests", dependencies: ["ILCore", "ILMock"]),
