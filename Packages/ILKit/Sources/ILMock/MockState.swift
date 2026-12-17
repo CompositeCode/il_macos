@@ -212,4 +212,7 @@ final class MockState: @unchecked Sendable {
         for (key, value) in settings[userID] ?? [:] { defaults[key] = value }
         return defaults
     }
+
+    /// Direct messages (MockDMState.swift), seeded on first use.
+    let dm = MockDMStore()
 }
