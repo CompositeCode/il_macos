@@ -104,7 +104,8 @@ struct SyncTests {
         bridge.textView.insertText("Offline ", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await Task.sleep(for: .milliseconds(60))
         await settle()
-        if case .notSaved = sync.status {} else { Issue.record("expected Not saved, got \(sync.status)") }
+        if case .offline = sync.status {} else { Issue.record("expected Not yet saved, got \(sync.status)") }
+        #expect(sync.status.title == "Not yet saved" && sync.shouldWarnOnClose)
         #expect(sync.hasUnsentChanges)
 
         // Meanwhile the website edits and we miss the event.

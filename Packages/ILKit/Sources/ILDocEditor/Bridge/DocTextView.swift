@@ -1,5 +1,12 @@
 import AppKit
+import ILCore
 import ILDocModel
+import UniformTypeIdentifiers
+
+extension NSPasteboard.PasteboardType {
+    /// `SendDragItem` (messages, rows, lists being dragged to start Send to…).
+    static let ilSendItem = NSPasteboard.PasteboardType(UTType.interlinedListSendItem.identifier)
+}
 
 /// The editor's `NSTextView` (TextKit 2). Every way text changes — typing, deletion, paste, drop,
 /// autocorrection, dictation, Writing Tools, input methods — passes through `shouldChangeText`,
@@ -187,7 +194,22 @@ public final class DocTextView: NSTextView {
     // MARK: Dragging blocks
 
     public override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        super.acceptableDragTypes + [Self.blockDragType, .ilDocSlice]
+        super.acceptableDragTypes + [Self.blockDragType, .ilDocSlice, .ilSendItem]
+    }
+
+    /// Messages, rows or lists dragged from elsewhere in the app (`SendDragItem`): dropping them
+    /// starts Send to… into this document, positioned after the heading above the drop point.
+    private func sendItems(_ sender: any NSDraggingInfo) -> [SendDragItem]? {
+        guard bridge?.sendDropHandler != nil, bridge?.document.isReadOnly == false else { return nil }
+        let items = (sender.draggingPasteboard.pasteboardItems ?? []).compactMap { item in
+            item.data(forType: .ilSendItem).flatMap { try? JSONDecoder().decode(SendDragItem.self, from: $0) }
+        }
+        return items.isEmpty ? nil : items
+    }
+
+    public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if sender.draggingPasteboard.availableType(from: [.ilSendItem]) != nil { return sendItems(sender) != nil ? .copy : [] }
+        return super.draggingEntered(sender)
     }
 
     public override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -198,6 +220,7 @@ public final class DocTextView: NSTextView {
     }
 
     public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if sender.draggingPasteboard.availableType(from: [.ilSendItem]) != nil { return sendItems(sender) != nil ? .copy : [] }
         let operation = super.draggingUpdated(sender)
         if sender.draggingPasteboard.availableType(from: [Self.blockDragType]) != nil {
             return (sender.draggingSource as AnyObject?) === self ? .move : []
@@ -210,6 +233,11 @@ public final class DocTextView: NSTextView {
             guard (sender.draggingSource as AnyObject?) === self else { return false }
             let point = convert(sender.draggingLocation, from: nil)
             return handleBlockDrop(from: from, characterIndex: characterIndexForInsertion(at: point))
+        }
+        if sender.draggingPasteboard.availableType(from: [.ilSendItem]) != nil {
+            guard let bridge, let items = sendItems(sender) else { return false }
+            let point = convert(sender.draggingLocation, from: nil)
+            return bridge.dropSendItems(items, atCharacterIndex: characterIndexForInsertion(at: point))
         }
         return super.performDragOperation(sender)
     }

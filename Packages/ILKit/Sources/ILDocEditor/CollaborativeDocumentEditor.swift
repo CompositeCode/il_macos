@@ -30,9 +30,9 @@ public final class CollaborativeDocumentEditor {
         self.publisher = publisher
     }
 
-    public convenience init(session: Session, documentID: String) {
+    public convenience init(session: Session, documentID: String, outbox: DocumentOutboxStorage? = nil) {
         let realtime = session.realtime
-        self.init(sync: YjsDocumentSync(session: session, documentID: documentID),
+        self.init(sync: YjsDocumentSync(session: session, documentID: documentID, outbox: outbox),
                   userName: session.me.displayName,
                   color: Self.color(for: session.me.id),
                   publisher: { channel, type, data in await realtime.publish(channel: channel, type: type, data: data) })

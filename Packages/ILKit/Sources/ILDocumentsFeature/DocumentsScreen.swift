@@ -173,6 +173,10 @@ public struct DocumentsScreen: View {
         } message: {
             Text("Its documents and subfolders move to the folder above it.")
         }
+        .sendToDropHost { route in
+            // After sending into a document, Open shows it.
+            if route.contains("/doc"), let id = route.split(separator: "/").last { openDocument?(String(id)) }
+        }
         .accessibilityIdentifier("documents-screen")
     }
 
@@ -293,6 +297,9 @@ public struct DocumentsScreen: View {
                     row(document)
                         .tag(document.id)
                         .draggable(document.id)
+                        // Dropping messages, rows or lists on a document starts Send to… into it.
+                        .sendToDropTarget(.intoDocument(id: document.id, afterHeading: nil),
+                                          isEnabled: document.canEdit && model.scope != .trash)
                         .contextMenu { menu(for: document) }
                 }
             }

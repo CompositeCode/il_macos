@@ -27,6 +27,10 @@ protocol DocumentEditingBackend: AnyObject {
     /// True for the Yjs editor: the side pane shows Markdown source instead of a preview.
     var isLive: Bool { get }
     var formatter: any DocumentFormatter { get }
+    /// Closing now would leave edits only on this Mac (offline with unsent changes): ask first.
+    var shouldWarnOnClose: Bool { get }
+    /// Messages, rows or lists dropped on the editor: start Send to… into this document.
+    var onSendDrop: ((SendSource, SendDestination) -> Void)? { get set }
 
     func open() async
     func close() async
@@ -88,6 +92,8 @@ struct PastedImage: Equatable {
 final class MarkdownEditingBackend: DocumentEditingBackend {
     let editor: DocumentEditor
     let controller = EditorTextController()
+    var onSendDrop: ((SendSource, SendDestination) -> Void)?
+    var shouldWarnOnClose: Bool { false }
 
     init(session: Session, documentID: String, readOnlyReason: String? = nil) {
         editor = DocumentEditor(session: session, documentID: documentID)

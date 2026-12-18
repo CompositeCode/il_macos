@@ -1,4 +1,5 @@
 import AppKit
+import ILCore
 import ILDocModel
 import OSLog
 
@@ -68,7 +69,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     public var onRequestListStart: ((_ current: Int, _ set: @escaping (Int) -> Void) -> Void)?
     /// Messages, rows or lists dropped on the document (`SendDragItem` JSON), with the heading above
     /// the drop point: the host starts Send to… into this document (spec 7.3, 12).
-    public var onSendItemsDropped: ((_ items: [Data], _ afterHeading: String?) -> Void)?
+    public var onSendItemsDropped: ((_ items: [SendDragItem], _ afterHeading: String?) -> Void)?
     /// A click on a highlighted comment quote: the host focuses its thread.
     public var onCommentClicked: ((String) -> Void)?
     /// Comment quotes to highlight (`setCommentQuotes`) and what they resolved to.
@@ -763,7 +764,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     }
 
     public func insertEmbed(url: String, label: String?) {
-        var attrs: [String: JSONValue] = ["url": .string(url)]
+        var attrs: [String: ILDocModel.JSONValue] = ["url": .string(url)]
         if let label { attrs["label"] = .string(label) }
         insertBlock(PMNode(type: "ilEmbed", attrs: attrs))
     }

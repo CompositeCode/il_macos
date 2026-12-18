@@ -1,4 +1,5 @@
 import AppKit
+import ILCore
 import ILDocModel
 
 /// Block attributes the website edits in place: a code block's `language` (Tiptap
@@ -33,7 +34,7 @@ extension DocumentModelBridge {
     public func setCodeBlockLanguage(_ language: String?, at offset: Int? = nil) -> Bool {
         guard let path = codeBlockPath(at: offset) else { return false }
         let selection = selectedRange
-        let value: JSONValue = (language?.isEmpty ?? true) ? .null : .string(language!.lowercased())
+        let value: ILDocModel.JSONValue = (language?.isEmpty ?? true) ? .null : .string(language!.lowercased())
         let done = run { root in
             root.update(at: path) { block in
                 var attrs = block.attrs ?? [:]
@@ -91,6 +92,35 @@ extension DocumentModelBridge {
             return true
         }
         ListStartPopover.show(for: self, at: index, start: start)
+        return true
+    }
+
+    // MARK: Drops from elsewhere (spec 7.3, 12 "Other ways in")
+
+    /// The handler for dropped messages, rows and lists (cells use their table's editor's).
+    var sendDropHandler: (([SendDragItem], String?) -> Void)? {
+        onSendItemsDropped ?? cell?.attachment?.host?.onSendItemsDropped
+    }
+
+    /// The text of the heading at or above a buffer offset (top level), if any: Send to… inserts
+    /// after it (`position: after_heading`), otherwise at the end.
+    public func heading(atOrAbove offset: Int) -> String? {
+        guard let ref = lineRef(at: offset) else { return nil }
+        for index in stride(from: min(ref.block, root.children.count - 1), through: 0, by: -1) where root.children[index].type == "heading" {
+            let title = root.children[index].textContent.trimmingCharacters(in: .whitespaces)
+            if !title.isEmpty { return title }
+        }
+        return nil
+    }
+
+    /// Messages, rows or lists dropped at `index`: the host starts Send to… into this document.
+    @discardableResult
+    public func dropSendItems(_ items: [SendDragItem], atCharacterIndex index: Int) -> Bool {
+        if let table = cell?.attachment, let host = table.host, let top = table.path.first, let offset = host.offset(forTopBlock: top) {
+            return host.dropSendItems(items, atCharacterIndex: offset)
+        }
+        guard !items.isEmpty, let handler = onSendItemsDropped else { return false }
+        handler(items, heading(atOrAbove: index))
         return true
     }
 
