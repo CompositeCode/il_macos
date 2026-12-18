@@ -76,7 +76,7 @@ Build a native macOS application that gives InterlinedList members the same crea
 | Item | Value (confirmed) |
 |---|---|
 | Product name | InterlinedList |
-| Bundle ID | `com.interlinedlist.macos` — adopted provisionally for Phase 0 per the D-21 recommendation (one `com.interlinedlist.*` prefix and one Apple team with the iOS app). Both distribution channels use the same bundle ID. Confirm before beta, while changing it is still free. |
+| Bundle ID | `com.interlinedlist.macos` (decided, D-21). Both distribution channels use the same bundle ID. |
 | URL scheme | `interlinedlist://` (reserved; `interlinedlist://oauth/{provider}` is the standard `return_to` if account linking ever moves into the app). In-app navigation from notifications, pushes and pasted links uses the object's `route` or its `https://interlinedlist.com` URL, matched against the Links guide's URL patterns (Section 4.4). |
 | Universal links | `https://interlinedlist.com/…` links opened in the app (Phase 9; needs the site to serve `apple-app-site-association`, core team issue #549, Section 17.6 A-3) |
 | Keychain service | `com.interlinedlist.macos.auth` |
