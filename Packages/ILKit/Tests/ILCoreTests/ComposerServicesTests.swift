@@ -96,3 +96,31 @@ struct DMAttachmentTests {
         #expect(sent.media.map { $0.id } == [image])
     }
 }
+
+@MainActor
+struct SeriesTests {
+    @Test func messageAndArticleSeries() async throws {
+        let mock = MockInterlinedList()
+        let manager = AccountManager(environment: mock.environment())
+        _ = try await manager.signIn(email: MockAccounts.ada, password: MockAccounts.password)
+        let session = try #require(manager.active)
+        var id: String?
+        var output: JSONValue?
+        for try await update in session.ai.preview(feature: "schedule_series", input: ["topic": "Steam engines"], options: ["kind": "messages"]) {
+            if case .started(let value) = update { id = value }
+            if case .done(let value) = update { output = value }
+        }
+        #expect(output?["parts"]?.arrayValue?.count == 3)
+        let applied = try await session.ai.confirm(generationID: try #require(id), edits: ["parts": ["One", "Two"]])
+        #expect(applied["scheduled_message_ids"]?.arrayValue?.count == 2)
+        #expect(try await session.messages.scheduled().items.map(\.content).sorted() == ["One", "Two"])
+
+        var articleID: String?
+        for try await update in session.ai.preview(feature: "schedule_series", input: ["topic": "Looms"], options: ["kind": "articles"]) {
+            if case .started(let value) = update { articleID = value }
+        }
+        let made = try await session.ai.confirm(generationID: try #require(articleID))
+        #expect(made["document_ids"]?.arrayValue?.count == 3)
+        #expect(made["folder_id"] != nil)
+    }
+}

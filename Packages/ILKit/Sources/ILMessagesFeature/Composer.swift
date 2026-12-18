@@ -31,6 +31,8 @@ public struct ComposerView: View {
     @State private var crossPost = CrossPostModel()
     @State private var threadParts: [String] = []
     @State private var pickingFiles = false
+    @State private var series: SeriesSheet.Kind?
+    @State private var seriesDone: String?
 
     let defaultOrgID: String?
 
@@ -98,6 +100,16 @@ public struct ComposerView: View {
             }
             if showOptions { options }
             if let error = action.error { ErrorBanner(error) }
+            if let seriesDone { Label(seriesDone, systemImage: "checkmark.circle").foregroundStyle(.green).accessibilityIdentifier("series-done") }
+            if case .post = mode, session.can(\.useAi) {
+                let words = content.split(whereSeparator: \.isWhitespace).count
+                HStack {
+                    Button("Message Series…") { series = .messages }.accessibilityIdentifier("message-series")
+                    Button("Article Series…") { series = .articles }.accessibilityIdentifier("article-series")
+                }
+                .disabled(words < 10)
+                .help(words < 10 ? "Write at least 10 words first." : "Turn this into a series")
+            }
             HStack {
                 Button("Cancel", role: .cancel) { Task { await saveDraftAndClose() } }
                     .keyboardShortcut(.cancelAction)
@@ -115,6 +127,9 @@ public struct ComposerView: View {
         .task(id: content) { await autosave() }
         .task { await crossPost.load(session: session) }
         .task(id: "\(content)|\(crossPost.selected)") { await crossPost.refreshSplit(content: content, session: session) }
+        .sheet(item: Binding(get: { series.map(SeriesChoice.init) }, set: { series = $0?.kind })) { choice in
+            SeriesSheet(kind: choice.kind, topic: content, syndicationAccountIDs: Array(crossPost.selected)) { seriesDone = $0 }
+        }
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image, .movie], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
                 let granted = urls.filter { $0.startAccessingSecurityScopedResource() }
@@ -396,4 +411,9 @@ public struct EditHistorySheet: View {
             do { versions = try await session.messages.editHistory(message.id) } catch { self.error = ILError.from(error) }
         }
     }
+}
+
+private struct SeriesChoice: Identifiable {
+    let kind: SeriesSheet.Kind
+    var id: String { kind.rawValue }
 }

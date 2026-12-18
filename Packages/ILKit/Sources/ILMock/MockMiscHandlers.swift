@@ -57,8 +57,9 @@ extension MockInterlinedList {
             guard state.users[me]?.plan == "standard" else { return .error(403, "plan_required", "AI is a Standard feature.") }
             let feature = call.string("feature") ?? ""
             let text = call.body?["input"]?.stringValue ?? call.body?["input"]?["text"]?.stringValue ?? ""
-            let action = call.body?["options"]?["action"]?.stringValue ?? "rewrite"
-            let output = Self.aiOutput(feature: feature, action: action, text: text)
+            let action = call.body?["options"]?["action"]?.stringValue ?? call.body?["options"]?["kind"]?.stringValue ?? "rewrite"
+            let topic = call.body?["input"]?["topic"]?.stringValue ?? call.body?["input"]?["prompt"]?.stringValue ?? text
+            let output = Self.aiOutput(feature: feature, action: action, text: feature == "schedule_series" || feature == "generate_document" ? topic : text)
             let id = state.ids.next("gen")
             misc.generations[id] = .init(id: id, owner: me, feature: feature, output: output)
             var reply = MockReply(status: 202, body: ["generation_id": .string(id), "channel": "user"])
@@ -68,6 +69,50 @@ extension MockInterlinedList {
                     .with(event: "ai.delta", data: ["generation_id": .string(id), "seq": 1, "text": .string(String(preview[half...]))])
             }
             return reply.with(event: "ai.done", data: ["generation_id": .string(id), "feature": .string(feature), "output": output])
+        case "postAiConfirm":
+            guard let id = call.string("generation_id"), let generation = misc.generations[id], generation.owner == me else {
+                return .error(404, "not_found", "That preview has expired.")
+            }
+            guard generation.status == "done" else { return .error(409, "invalid_state", "That preview was already applied.") }
+            let output = call.body?["edits"] ?? generation.output
+            var applied: [String: JSONValue] = ["generation_id": .string(id)]
+            switch generation.feature {
+            case "schedule_series":
+                if let parts = output["parts"]?.arrayValue?.compactMap(\.stringValue) {
+                    var ids: [JSONValue] = []
+                    for (offset, part) in parts.enumerated() {
+                        let message = state.post(by: me, part)
+                        if let index = state.index(of: message) {
+                            state.messages[index].status = "scheduled"
+                            state.messages[index].scheduledAt = state.now.addingTimeInterval(Double(35 + offset * 7) * 60)
+                            state.messages[index].publishedAt = nil
+                        }
+                        ids.append(.string(message))
+                    }
+                    applied["scheduled_message_ids"] = .array(ids)
+                } else if let articles = output["articles"]?.arrayValue {
+                    let folder = addFolder(owner: me, name: "Article series", parent: nil)
+                    applied["folder_id"] = .string(folder)
+                    applied["document_ids"] = .array(articles.map {
+                        .string(addDocument(owner: me, title: $0["title"]?.stringValue ?? "Article", folder: folder,
+                                            markdown: $0["outline"]?.stringValue ?? ""))
+                    })
+                }
+            case "generate_document":
+                let title = output["title"]?.stringValue ?? "Powered document"
+                applied["document_id"] = .string(addDocument(owner: me, title: title, folder: nil, markdown: output["markdown"]?.stringValue ?? ""))
+            case "compose_assist":
+                applied["draft_message_ids"] = .array((output["parts"]?.arrayValue ?? []).compactMap(\.stringValue).map { part in
+                    let draft = state.post(by: me, part)
+                    if let index = state.index(of: draft) { state.messages[index].status = "draft"; state.messages[index].publishedAt = nil }
+                    return .string(draft)
+                })
+            default:
+                break
+            }
+            misc.generations[id]?.status = "applied"
+            return MockReply(status: 202, body: ["generation_id": .string(id), "status": "applying"])
+                .with(event: "ai.applied", data: .object(applied))
         case "getAiGenerationsId":
             guard let id = call.segment(after: "generations"), let generation = misc.generations[id] else { return .notFound }
             return .ok(["generation_id": .string(id), "feature": .string(generation.feature), "status": .string(generation.status),
@@ -120,6 +165,12 @@ extension MockInterlinedList {
         case ("suggest_tags", _):
             let words = text.lowercased().split { !$0.isLetter }.filter { $0.count > 4 }.prefix(3).map(String.init)
             return ["tags": .array(words.map(JSONValue.string))]
+        case ("schedule_series", "articles"), ("schedule_series", "article_series"):
+            return ["articles": .array((1...3).map { ["title": .string("\(text) — part \($0)"), "outline": .string("## Outline\n\n- Point one\n- Point two")] })]
+        case ("schedule_series", _):
+            return ["parts": .array((1...3).map { .string("\(text) (\($0)/3)") })]
+        case ("generate_document", _):
+            return ["title": .string(text.isEmpty ? "Powered document" : String(text.prefix(60))), "markdown": .string("# \(text)\n\nA first draft.")]
         case ("compose_assist", "make_thread"):
             return ["parts": .array(split(text, limit: 120).map(JSONValue.string))]
         case ("compose_assist", "tighten"):

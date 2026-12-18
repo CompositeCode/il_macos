@@ -131,17 +131,31 @@ public struct AIService {
         }
     }
 
-    /// Applies a preview that creates something (series, documents, lists, thread drafts).
-    public func confirm(generationID: String, edits: JSONValue? = nil) async throws -> JSONValue {
+    /// Applies a preview that creates something (series, documents, lists, thread drafts) and
+    /// returns the `ai.applied` data (the new IDs), with a REST fallback on the generation.
+    public func confirm(generationID: String, edits: JSONValue? = nil, syndicationAccountIDs: [String] = []) async throws -> JSONValue {
+        var applied: JSONValue?
+        let listener = session.hub.listen("ai.applied") { event in
+            if event.data?["generation_id"]?.stringValue == generationID { applied = event.data }
+        }
+        defer { session.hub.stopListening(listener) }
         try await api {
             var body: [String: JSONValue] = ["generation_id": .string(generationID)]
             if let edits { body["edits"] = edits }
-            let payload = try JSONDecoder().decode(
-                Operations.PostAiConfirm.Input.Body.JsonPayload.self, from: JSONEncoder().encode(JSONValue.object(body))
-            )
-            let result = try await session.client.postAiConfirm(body: .json(payload)).accepted.body.json
-            return try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
+            if !syndicationAccountIDs.isEmpty {
+                body["syndication"] = ["targets": .array(syndicationAccountIDs.map { ["account_id": .string($0)] })]
+            }
+            _ = try await session.client.postAiConfirm(body: .json(try payload(.object(body)))).accepted
         }
+        for attempt in 0..<60 {
+            if let applied { return applied }
+            try await Task.sleep(for: .milliseconds(attempt < 10 ? 50 : 500))
+            if attempt >= 10, attempt % 4 == 0 {
+                let generation = try await api { try json(try await session.client.getAiGenerationsId(path: .init(id: generationID)).ok.body.json) }
+                if generation["status"]?.stringValue == "applied" { return generation["applied"] ?? [:] }
+            }
+        }
+        throw ILError(kind: .unexpected, message: "Applying the AI result is taking longer than expected.")
     }
 }
 
