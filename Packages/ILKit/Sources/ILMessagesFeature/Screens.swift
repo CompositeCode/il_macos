@@ -17,7 +17,7 @@ public struct MessageNavigation {
 
 /// Sheets a message list can present.
 enum MessageSheet: Identifiable {
-    case reply(MessageItem), quote(MessageItem), edit(MessageItem), report(MessageItem), history(MessageItem), draft(MessageItem)
+    case reply(MessageItem), quote(MessageItem), edit(MessageItem), report(MessageItem), history(MessageItem), draft(MessageItem), sendTo(MessageItem)
     var id: String {
         switch self {
         case .reply(let m): "reply-\(m.id)"
@@ -26,6 +26,7 @@ enum MessageSheet: Identifiable {
         case .report(let m): "report-\(m.id)"
         case .history(let m): "history-\(m.id)"
         case .draft(let m): "draft-\(m.id)"
+        case .sendTo(let m): "send-\(m.id)"
         }
     }
 }
@@ -81,12 +82,13 @@ public struct MessageListView<Header: View>: View {
                     try await session.messages.report(m.id, reason: reason, detail: detail)
                 }
             case .history(let m): EditHistorySheet(message: m)
+            case .sendTo(let m): SendToSheet(source: .messages([m.id]))
             }
         }
     }
 
     private var actions: MessageRowActions {
-        MessageRowActions(
+        var actions = MessageRowActions(
             openThread: { navigation.openThread($0.id) },
             openProfile: navigation.openProfile,
             openTag: navigation.openTag,
@@ -98,6 +100,8 @@ public struct MessageListView<Header: View>: View {
             changed: { model.replace($0) },
             deleted: { model.remove($0) }
         )
+        actions.sendTo = { sheet = .sendTo($0) }
+        return actions
     }
 }
 
@@ -228,6 +232,7 @@ public struct ThreadScreen: View {
                     try await session.messages.report(m.id, reason: reason, detail: detail)
                 }
             case .history(let m): EditHistorySheet(message: m)
+            case .sendTo(let m): SendToSheet(source: .thread(m.id))
             case .draft: EmptyView()
             }
         }
@@ -254,7 +259,8 @@ public struct ThreadScreen: View {
             report: { sheet = .report($0) },
             showHistory: { sheet = .history($0) },
             changed: { _ in Task { await load() } },
-            deleted: { _ in Task { await load() } }
+            deleted: { _ in Task { await load() } },
+            sendTo: { sheet = .sendTo($0) }
         )
     }
 
@@ -325,6 +331,7 @@ public struct TagScreen: View {
     let navigation: MessageNavigation
     @State private var model: MessageListModel?
     @State private var following = false
+    @State private var sendingTag = false
 
     public init(tag: String, navigation: MessageNavigation) {
         self.tag = tag
@@ -340,7 +347,9 @@ public struct TagScreen: View {
             }
         }
         .navigationTitle("#\(tag)")
+        .sheet(isPresented: $sendingTag) { SendToSheet(source: .tag(tag)) }
         .toolbar {
+            Button("Send to…") { sendingTag = true }.accessibilityIdentifier("tag-send-to")
             Button(following ? "Following" : "Follow") {
                 Task {
                     let next = !following

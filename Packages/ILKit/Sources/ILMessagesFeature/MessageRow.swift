@@ -13,6 +13,7 @@ public struct MessageRowActions {
     public var edit: (MessageItem) -> Void
     public var report: (MessageItem) -> Void
     public var showHistory: (MessageItem) -> Void
+    public var sendTo: (MessageItem) -> Void = { _ in }
     public var changed: (MessageItem) -> Void
     public var deleted: (String) -> Void
 
@@ -26,8 +27,10 @@ public struct MessageRowActions {
         report: @escaping (MessageItem) -> Void = { _ in },
         showHistory: @escaping (MessageItem) -> Void = { _ in },
         changed: @escaping (MessageItem) -> Void = { _ in },
-        deleted: @escaping (String) -> Void = { _ in }
+        deleted: @escaping (String) -> Void = { _ in },
+        sendTo: @escaping (MessageItem) -> Void = { _ in }
     ) {
+        self.sendTo = sendTo
         self.openThread = openThread
         self.openProfile = openProfile
         self.openTag = openTag
@@ -198,6 +201,7 @@ public struct MessageRow: View {
     private var moreMenu: some View {
         Menu {
             Button("Open Thread") { actions.openThread(message) }
+            Button("Send to…") { actions.sendTo(message) }.accessibilityIdentifier("message-send-to")
             Button("Copy Link") { copy("https://interlinedlist.com\(message.route)") }
             if message.isPublic {
                 Button("Copy Embed Code") { copy(Self.embedCode(for: message)) }

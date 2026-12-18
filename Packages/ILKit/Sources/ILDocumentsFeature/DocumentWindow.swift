@@ -42,6 +42,7 @@ struct DocumentEditorView: View {
     @State private var jobs: JobRunner
     @State private var action = ActionState()
     @State private var inspector: InspectorPane?
+    @State private var sendSource: SendSource?
     @State private var showPreview = true
     @State private var writingMode = false
     @State private var renaming = false
@@ -94,6 +95,9 @@ struct DocumentEditorView: View {
         }
         .sheet(isPresented: Binding(get: { editor.conflict != nil }, set: { _ in })) {
             if let conflict = editor.conflict { MergeSheet(conflict: conflict) { resolution in Task { await editor.resolve(resolution) } } }
+        }
+        .sheet(item: Binding(get: { sendSource.map(SendSourceBox.init) }, set: { sendSource = $0?.source })) { box in
+            SendToSheet(source: box.source).environment(session)
         }
         .sheet(isPresented: $showingShare) {
             if let document = editor.document {
@@ -193,6 +197,12 @@ struct DocumentEditorView: View {
 
     private func moreMenu(_ document: DocumentItem) -> some View {
         Menu {
+            Button("Send to…") { sendSource = .document(document.id) }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .accessibilityIdentifier("doc-send-to")
+            Button("Send Selection…") { sendSource = .selection(controller.selectedText) }
+                .disabled(controller.selectedText.isEmpty)
+            Divider()
             Button(document.watching ? "Stop Watching" : "Watch") {
                 Task {
                     await perform {
@@ -480,4 +490,10 @@ struct MergeSheet: View {
                 .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
         }
     }
+}
+
+/// Identifiable wrapper for presenting Send to….
+struct SendSourceBox: Identifiable {
+    let source: SendSource
+    var id: String { "\(source)" }
 }

@@ -87,7 +87,7 @@ extension MockInterlinedList {
             return .noContent
         default:
             // Feature areas keep their routes in their own files (MockDMHandlers.swift, …).
-            for table in [handleDirectMessages, handleDocuments, handleLists, handleMisc, handleAccount, handleOrgs] {
+            for table in [handleDirectMessages, handleDocuments, handleLists, handleMisc, handleAccount, handleOrgs, handleSendTo] {
                 if let reply = table(call, me) { return reply }
             }
             return .error(501, "not_implemented", "The mock API doesn't implement \(call.operationID) yet.")

@@ -169,6 +169,9 @@ extension MockInterlinedList {
             return ["articles": .array((1...3).map { ["title": .string("\(text) — part \($0)"), "outline": .string("## Outline\n\n- Point one\n- Point two")] })]
         case ("schedule_series", _):
             return ["parts": .array((1...3).map { .string("\(text) (\($0)/3)") })]
+        case ("convert", _):
+            return ["title": .string("Enhanced: " + (text.isEmpty ? "proposal" : String(text.prefix(40)))),
+                    "message": .string("Enhanced message"), "markdown": .string("## Enhanced\n\nAn organised digest.")]
         case ("generate_document", _):
             return ["title": .string(text.isEmpty ? "Powered document" : String(text.prefix(60))), "markdown": .string("# \(text)\n\nA first draft.")]
         case ("compose_assist", "make_thread"):
