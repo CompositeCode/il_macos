@@ -20,6 +20,8 @@ public struct ILError: Error, Equatable, Sendable, LocalizedError {
     public var retryAfter: TimeInterval?
     /// Developer detail (never shown to people): the underlying decoding or transport error.
     public var debugDetail: String?
+    /// The envelope's raw `details` (for example `conflicts` and `current` on `version_conflict`).
+    public var details: JSONValue?
 
     public init(kind: Kind, message: String, fields: [String: String] = [:], retryAfter: TimeInterval? = nil, debugDetail: String? = nil) {
         self.kind = kind
@@ -84,12 +86,14 @@ public struct ILError: Error, Equatable, Sendable, LocalizedError {
                     }
                 }
             }
-            return ILError(
+            var error = ILError(
                 kind: .api(status: status, code: envelope.error.code),
                 message: envelope.error.message,
                 fields: fields,
                 retryAfter: retryAfter
             )
+            error.details = (try? JSONDecoder().decode(JSONValue.self, from: data))?["error"]?["details"]
+            return error
         }
         return ILError(
             kind: .api(status: status, code: "http_\(status)"),

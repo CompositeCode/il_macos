@@ -12,6 +12,7 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
     let state = MockState()
     let misc = MockMiscStore()
     let account = MockAccountStore()
+    let lists = MockListStore()
     let docs = MockDocumentStore()
     public let realtime = MockRealtime()
 
