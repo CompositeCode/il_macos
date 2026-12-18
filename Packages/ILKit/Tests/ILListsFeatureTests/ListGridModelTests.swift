@@ -103,9 +103,19 @@ struct ListGridModelTests {
         #expect(try await session.lists.row(list.id, rowID: original.id).text("title") == "Pasted title")
         #expect(try await session.lists.rowsPage(list.id).total == 5)
         undo.undo()
-        #expect(await eventually { model.cache.rowCount == 4 })
-        let restored = try await session.lists.row(list.id, rowID: original.id)
+        // Undo runs asynchronously (restore the title, then delete the new row): wait for the server, not the
+        // cache, whose count may already read 4 before Undo has finished.
+        var restored = try await session.lists.row(list.id, rowID: original.id)
+        var total = try await session.lists.rowsPage(list.id).total
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (restored.text("title") != original.data["title"]?.stringValue || total != 4), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            restored = try await session.lists.row(list.id, rowID: original.id)
+            total = try await session.lists.rowsPage(list.id).total
+        }
         #expect(restored.text("title") == original.data["title"]?.stringValue)
+        #expect(total == 4)
+        #expect(await eventually { model.cache.rowCount == 4 })
     }
 
     @Test func invalidPasteSendsNothing() async throws {
