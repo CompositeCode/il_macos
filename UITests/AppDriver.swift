@@ -16,7 +16,8 @@ extension XCTestCase {
     @MainActor
     func launchApp() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ILMockAPI", "-ApplePersistenceIgnoreState", "YES"]
+        // Don't pass -ApplePersistenceIgnoreState: on macOS 26 the app then opens no window at all.
+        app.launchArguments = ["-ILMockAPI"]
         app.launch()
         app.activate()
         return app
