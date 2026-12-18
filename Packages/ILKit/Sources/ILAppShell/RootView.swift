@@ -285,6 +285,8 @@ struct Sidebar: View {
                 Label("Lists", systemImage: "tablecells").tag(SidebarItem.lists)
                     .accessibilityIdentifier("sidebar-lists")
             }
+            // Drop messages, rows or lists on a recent list or document to Send to… there (SPECIFICATION.md 12).
+            RecentSendTargetsSection(openList: { router.openListID = $0 }, openDocument: { router.openDocumentID = $0 })
             Section("Organizations") {
                 Label("Organizations", systemImage: "building.2").tag(SidebarItem.organizations)
                     .accessibilityIdentifier("sidebar-organizations")
@@ -299,6 +301,7 @@ struct Sidebar: View {
                     .accessibilityIdentifier("sidebar-notifications")
             }
         }
+        .sendToDropHost { route in app.router.open(route: route) }
         .safeAreaInset(edge: .top) { accountSwitcher.padding(8) }
         .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         .task(id: router.selection) { followRequests = (try? await session.people.followRequestCount()) ?? 0 }
