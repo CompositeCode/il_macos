@@ -141,7 +141,8 @@ public actor AppSyncRealtime: RealtimeTransport {
                       let type = event["type"]?.stringValue else { continue }
                 let delivered = RealtimeEvent(
                     channel: RealtimeChannel.appName(wire), type: type,
-                    id: event["id"]?.stringValue, data: event["data"]
+                    // Client-published events such as `presence` are flat (`usr`, `row_id`, `field` beside `type`).
+                    id: event["id"]?.stringValue, data: event["data"] ?? event
                 )
                 if type == "session.revoked" {
                     eventStream.yield(delivered)

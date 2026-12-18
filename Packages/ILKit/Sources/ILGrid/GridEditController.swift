@@ -14,6 +14,13 @@ public struct GridEditConflict: Identifiable, Equatable, Sendable {
     public var current: GridRow
     /// What the person tried to change.
     public var attempted: [String: JSONValue]
+
+    public init(rowID: String, conflicts: [GridConflict], current: GridRow, attempted: [String: JSONValue]) {
+        self.rowID = rowID
+        self.conflicts = conflicts
+        self.current = current
+        self.attempted = attempted
+    }
 }
 
 public enum GridEditOutcome: Equatable, Sendable {
