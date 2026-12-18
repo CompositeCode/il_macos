@@ -247,6 +247,26 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         apply(newRoot)
     }
 
+    /// Times the buffer was found out of step with the block table and re-rendered from Yjs.
+    public private(set) var repairs = 0
+
+    /// A cheap invariant before every partial re-render or command: the block table must cover the
+    /// buffer exactly. If something changed the buffer behind the bridge's back (a text system path
+    /// that skipped `shouldChangeText`), partial updates would land at wrong offsets, so re-render
+    /// everything from Yjs instead. Returns false when it had to repair.
+    @discardableResult
+    func repairIfNeeded() -> Bool {
+        let covered = blocks.last.map { $0.location + $0.length } ?? 0
+        guard covered != storage.length else { return true }
+        repairs += 1
+        logger.fault("Buffer out of step (\(covered) vs \(self.storage.length)); re-rendering from Yjs")
+        let selection = selectedRange
+        try? reload()
+        let limit = max(storage.length - 1, 0)
+        textView.setSelectedRange(NSRange(location: min(selection.location, limit), length: 0))
+        return false
+    }
+
     /// How many times the whole scope was re-read from Yjs (diagnostics: remote updates should
     /// usually re-read only the blocks they touched).
     public private(set) var fullRereads = 0
@@ -383,7 +403,9 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     func documentDidChange(scope changed: [Int]?, origin: AnyObject?) {
         guard let scope, overlaps(changed) else { return }
-        if let changed, changed.count > scope.count, Array(changed.prefix(scope.count)) == scope {
+        if !repairIfNeeded() {
+            // Already re-rendered from Yjs.
+        } else if let changed, changed.count > scope.count, Array(changed.prefix(scope.count)) == scope {
             refreshNode(at: Array(changed.dropFirst(scope.count)))
         } else if changed == nil, let touched = document.lastChangedTopLevel {
             // A remote update or undo: re-read only the top-level blocks it touched.
@@ -563,6 +585,10 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     @discardableResult
     func run(_ command: (inout PMNode) -> TextPosition?) -> Bool {
         guard !document.isReadOnly, let scope else { return false }
+        // A command while an input method is composing (a toolbar click, a menu shortcut): commit
+        // the composition first, so the marked text isn't rewritten under the input method.
+        if textView.hasMarkedText() { textView.unmarkText() }
+        repairIfNeeded()
         var newRoot = root
         guard let caret = command(&newRoot) else { return false }
         Normalizer.normalize(&newRoot)

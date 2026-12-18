@@ -10,8 +10,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The yrs (Yjs) C library for ILDocModel/ILDocEditor, built from upstream y-crdt (yffi) at the
+  # tag pinned in scripts/build-yrs.sh and cached by that version, so it's built once per version.
+  # Not a fork (A-38 is open): if the core team wants `ymerge_updates`, the tag moves here.
+  yrs:
+    name: yrs xcframework (cached by yffi version)
+    runs-on: macos-26
+    outputs:
+      key: ${{ steps.version.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: yffi version
+        id: version
+        run: |
+          tag=$(sed -n 's/^YRS_TAG="\${YRS_TAG:-\(.*\)}"$/\1/p' scripts/build-yrs.sh)
+          test -n "$tag"
+          echo "key=cyrs-${{ runner.os }}-${tag}-${{ hashFiles('scripts/build-yrs.sh') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore the xcframework
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: Packages/ILKit/Vendor/CYrs.xcframework
+          key: ${{ steps.version.outputs.key }}
+      - name: Build the xcframework
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./scripts/build-yrs.sh
+
   package-tests:
-    name: Package tests (core, mock API, flows)
+    name: Package tests (core, mock API, flows, document editor)
+    needs: yrs
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -20,21 +47,62 @@ jobs:
         with:
           path: Packages/ILKit/.build
           key: spm-${{ runner.os }}-${{ hashFiles('Packages/ILKit/Package.resolved', 'Packages/ILKit/Sources/ILAPI/openapi.json') }}
-      - name: Build the yrs (Yjs) library for ILDocModel
-        run: ./scripts/build-yrs.sh
-      - name: swift test
+      - name: Restore the yrs xcframework
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/ILKit/Vendor/CYrs.xcframework
+          key: ${{ needs.yrs.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Build
         working-directory: Packages/ILKit
-        run: swift package --manifest-cache none describe > /dev/null && swift test
+        run: swift package --manifest-cache none describe > /dev/null && swift build --build-tests
+      - name: Core, grid and lists tests
+        working-directory: Packages/ILKit
+        run: swift test --skip-build --skip "ILDocModelTests|ILDocEditorTests"
+      - name: Document model and editor tests (ILDocModel, ILDocEditor)
+        working-directory: Packages/ILKit
+        run: swift test --skip-build --filter "ILDocModelTests|ILDocEditorTests"
+      - name: Short fuzz (two editors through their text views, delayed delivery)
+        working-directory: Packages/ILKit
+        env:
+          IL_D22_FUZZ_STEPS: "300"
+          IL_D22_FUZZ_SEED_BASE: ${{ github.run_number }}
+        run: swift test --skip-build --filter randomConcurrentEditingConverges
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/spikes/s1/package-lock.json
+      - name: JS replay against the real Yjs + y-prosemirror
+        run: docs/spikes/s1/run-d22-replay.sh
+
+  package-without-yrs:
+    name: Package builds without the yrs library (fresh clone, no Rust)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test without CYrs.xcframework
+        working-directory: Packages/ILKit
+        run: |
+          test ! -e Vendor/CYrs.xcframework
+          swift package --manifest-cache none describe > /dev/null
+          swift build --build-tests
+          swift test --skip-build --filter "ILCoreTests"
 
   app:
     name: App build and end-to-end UI tests (mock API)
+    needs: yrs
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Build the yrs (Yjs) library
-        run: ./scripts/build-yrs.sh
+      - name: Restore the yrs xcframework
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/ILKit/Vendor/CYrs.xcframework
+          key: ${{ needs.yrs.outputs.key }}
+          fail-on-cache-miss: true
       - name: Generate project
         run: xcodegen generate
       - name: Build for testing

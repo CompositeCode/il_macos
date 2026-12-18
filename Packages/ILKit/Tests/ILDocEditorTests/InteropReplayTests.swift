@@ -94,6 +94,13 @@ struct InteropReplayTests {
         newCell.textView.insertText("new cell", replacementRange: none)
         take()
 
+        // Tables to production: merged cells, a column width, the header column.
+        t.selectCells(from: (t.rowCount - 1, 0), to: (t.rowCount - 1, 1))
+        #expect(t.mergeSelectedCells())
+        #expect(t.setColumnWidth(0, to: 150))
+        #expect(t.toggleHeaderColumn())
+        take()
+
         // Phase 3 editor features: Markdown shortcuts, a link, rich paste, a slash embed, a block
         // move, an image, a quote toggle and a Writing Tools-style rewrite of two lines.
         let end = e.tree.children.count - 1
@@ -125,6 +132,13 @@ struct InteropReplayTests {
         let from = try #require(e.bridge.offset(for: TextPosition(block: shortcuts, offset: 0)))
         let to = try #require(e.bridge.offset(for: TextPosition(block: third, offset: 5)))
         e.view.insertText("\u{FFFC}Shortcut keys\nthird item", replacementRange: NSRange(location: from, length: to - from))
+        take()
+
+        // Block attributes: a code block's language and an ordered list's start.
+        e.caret(try find(e, "let y = 2"), 2)
+        #expect(e.bridge.setCodeBlockLanguage("python"))
+        e.caret(try find(e, "third item"), 1)
+        #expect(e.bridge.setOrderedListStart(10))
         take()
 
         // Undo the last step, then random editing through the view.
