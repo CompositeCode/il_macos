@@ -24,6 +24,11 @@ struct InterlinedListApp: App {
         }
         .defaultSize(width: 1200, height: 760)
 
+        Window("Uninstalling InterlinedList", id: "help-uninstall") { UninstallHelpView() }
+            .windowResizability(.contentSize)
+        Window("Keyboard Shortcuts", id: "help-shortcuts") { KeyboardShortcutsView() }
+            .windowResizability(.contentSize)
+
         Settings {
             SettingsRoot()
                 .environment(model.accounts)
