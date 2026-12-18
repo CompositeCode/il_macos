@@ -85,6 +85,7 @@ struct AuthFlowTests {
         _ = try await manager.signUp(email: "new@example.com", password: "a long enough password", displayName: "New Person",
                                      acceptedTermsVersion: Terms.bundledVersion)
         let session = try #require(manager.active)
+        #expect(!session.needsTermsAcceptance)
         #expect(session.needsHandle)
         #expect(!session.me.emailVerified)
         #expect(session.capabilities?.can.postMessage == false)
