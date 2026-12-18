@@ -63,6 +63,7 @@ public struct ListWindow: View {
             }
         }
         .frame(minWidth: 720, minHeight: 420)
+        .environment(model.references)
         .navigationTitle(model.list?.title ?? "List")
         .task {
             if jobs == nil { jobs = JobRunner(session: session) }
@@ -442,6 +443,14 @@ public struct ListWindow: View {
                              isEditable: list.canEditRows, actions: grid.actions) { controller in
                     grid.controller = controller
                     grid.undoManager = undoManager
+                    if let references = model.references {
+                        controller.displayText = { [weak references] field, value in references?.display(value, field: field) }
+                        controller.customEditor = { [weak references] request in
+                            guard let references else { return false }
+                            return GridReferenceEditor.present(request, resolver: references)
+                        }
+                        references.onResolve = { [weak controller] in controller?.refreshVisibleRows() }
+                    }
                     controller.setPresence(model.presence?.markers ?? [:])
                 }
                 .accessibilityIdentifier("list-table")

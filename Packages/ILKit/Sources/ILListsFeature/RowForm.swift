@@ -130,10 +130,7 @@ struct FieldValueEditor: View {
                 TextField("Label", text: locationPart("label")).textFieldStyle(.roundedBorder)
             }
         case "user", "list_ref":
-            TextField(field.type == "user" ? (field.isMultiple ? "u_…, u_…" : "Person ID (u_…)") : (field.isMultiple ? "r_…, r_…" : "Row ID (r_…)"),
-                      text: idsText)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel(field.label)
+            ReferenceFieldControl(field: field, value: $value)
         case "image", "file":
             HStack {
                 Text(value.map { RuleEvaluator.text($0) } ?? "No \(field.type) chosen").foregroundStyle(.secondary).lineLimit(1)
@@ -164,16 +161,6 @@ struct FieldValueEditor: View {
         Binding(get: { value.map { RuleEvaluator.text($0) } ?? "" }, set: { text in
             let trimmed = text.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { value = .none } else if let number = Double(trimmed) { value = .number(number) } else { value = .string(trimmed) }
-        })
-    }
-
-    private var idsText: Binding<String> {
-        Binding(get: {
-            (value?.arrayValue ?? value.map { [$0] } ?? []).compactMap(\.stringValue).joined(separator: ", ")
-        }, set: { text in
-            let ids = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            if ids.isEmpty { value = .none } else if field.validation?["multiple"]?.boolValue == true { value = .array(ids.map(JSONValue.string)) }
-            else { value = .string(ids[0]) }
         })
     }
 

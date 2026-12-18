@@ -14,18 +14,20 @@ private struct RowCard: View {
     let fields: [FieldItem]
     let title: FieldItem?
     let isSelected: Bool
+    /// Formats a value (names for person and link-to-row IDs).
+    var display: (JSONValue?, FieldItem) -> String = { FieldEditing.display($0, $1) }
     var cover: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let cover { CoverImage(mediaID: cover) }
-            Text(title.map { FieldEditing.display(row.data[$0.key], $0) }?.nonEmpty ?? "Untitled")
+            Text(title.map { display(row.data[$0.key], $0) }?.nonEmpty ?? "Untitled")
                 .fontWeight(.medium)
                 .lineLimit(2)
             ForEach(fields.filter { $0.key != title?.key && !RuleEvaluator.isEmpty(row.data[$0.key]) }.prefix(3)) { field in
                 HStack(spacing: 4) {
                     Text(field.label).foregroundStyle(.secondary)
-                    Text(FieldEditing.display(row.data[field.key], field)).lineLimit(1)
+                    Text(display(row.data[field.key], field)).lineLimit(1)
                 }
                 .font(.caption)
             }
@@ -99,7 +101,7 @@ struct KanbanBoard: View {
             result = FieldEditing.options(for: field).map { Column(value: $0.value, label: $0.label) }
         } else {
             let values = Set(model.boardRows.compactMap { $0.data[field.key]?.stringValue })
-            result = values.sorted().map { Column(value: $0, label: $0) }
+            result = values.sorted().map { Column(value: $0, label: model.display(.string($0), field)) }
         }
         result.append(Column(value: "", label: "No \(field.label)"))
         return result
@@ -115,7 +117,8 @@ struct KanbanBoard: View {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(rows) { row in
-                        RowCard(row: row, fields: model.visibleFields, title: titleField(model), isSelected: selection == row.id)
+                        RowCard(row: row, fields: model.visibleFields, title: titleField(model), isSelected: selection == row.id,
+                                display: model.display)
                             .onTapGesture { selection = row.id }
                             .draggable(row.id)
                             .accessibilityIdentifier("kanban-card-\(row.id)")
@@ -233,7 +236,7 @@ struct CalendarMonthView: View {
     }
 
     private func title(of row: RowItem) -> String {
-        titleField(model).map { FieldEditing.display(row.data[$0.key], $0) }?.nonEmpty ?? "Untitled"
+        titleField(model).map { model.display(row.data[$0.key], $0) }?.nonEmpty ?? "Untitled"
     }
 
     private func chip(_ row: RowItem) -> some View {
@@ -442,7 +445,7 @@ struct GalleryGrid: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 12)], spacing: 12) {
                 ForEach(model.boardRows) { row in
                     RowCard(row: row, fields: model.visibleFields, title: titleField(model), isSelected: selection == row.id,
-                            cover: model.currentView?.coverField.flatMap { key in
+                            display: model.display, cover: model.currentView?.coverField.flatMap { key in
                                 (row.data[key]?.arrayValue?.first ?? row.data[key])?.stringValue
                             })
                         .onTapGesture { selection = row.id }
@@ -473,7 +476,7 @@ struct RowTreeView: View {
         if let key = model.currentView?.parentField {
             List(selection: $selection) {
                 OutlineGroup(Self.build(model.boardRows, parentKey: key), children: \.children) { node in
-                    Text(titleField(model).map { FieldEditing.display(node.row.data[$0.key], $0) }?.nonEmpty ?? "Untitled")
+                    Text(titleField(model).map { model.display(node.row.data[$0.key], $0) }?.nonEmpty ?? "Untitled")
                         .tag(node.id)
                         .accessibilityIdentifier("tree-row-\(node.id)")
                 }

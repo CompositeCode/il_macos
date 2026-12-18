@@ -140,10 +140,11 @@ public struct PersonItem: Decodable, Identifiable, Hashable, Sendable {
     public var counts: Counts
     public var viewer: Viewer?
     public var links: [String]
+    public var avatarURL: URL?
 
     enum CodingKeys: String, CodingKey {
         case id, handle, bio, pronouns, redacted, counts, viewer, links
-        case displayName = "display_name", location = "location_label", isPrivate = "is_private"
+        case displayName = "display_name", location = "location_label", isPrivate = "is_private", avatarURL = "avatar_url"
     }
 
     struct Link: Decodable { var url: String }
@@ -161,6 +162,7 @@ public struct PersonItem: Decodable, Identifiable, Hashable, Sendable {
         counts = try c.decodeIfPresent(Counts.self, forKey: .counts) ?? Counts()
         viewer = try c.decodeIfPresent(Viewer.self, forKey: .viewer)
         links = (try c.decodeIfPresent([Link].self, forKey: .links) ?? []).map(\.url)
+        avatarURL = (try? c.decodeIfPresent(String.self, forKey: .avatarURL)).flatMap { $0 }.flatMap(URL.init(string:))
     }
 
     public init(_ value: some Encodable) throws {

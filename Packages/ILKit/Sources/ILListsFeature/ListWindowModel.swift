@@ -35,6 +35,8 @@ final class ListWindowModel {
     private(set) var boardTruncated = false
     static let boardLimit = 2_000
     private(set) var presence: ListPresence?
+    /// Names for person and link-to-row IDs (cells, pickers, group headers), cached for the window.
+    private(set) var references: ReferenceResolver?
 
     @ObservationIgnored private var listeners: [UUID] = []
     @ObservationIgnored private var session: Session?
@@ -70,10 +72,16 @@ final class ListWindowModel {
         return GridGrouping(field: GridField(field))
     }
 
+    /// A value as text, with names for person and link-to-row IDs (looked up and cached).
+    func display(_ value: JSONValue?, _ field: FieldItem) -> String {
+        references?.display(value, type: field.type, listID: field.validation?["list_id"]?.stringValue) ?? FieldEditing.display(value, field)
+    }
+
     // MARK: Loading
 
     func load(_ session: Session) async {
         self.session = session
+        if references == nil { references = ReferenceResolver(session: session) }
         isLoading = true
         defer { isLoading = false }
         do {

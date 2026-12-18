@@ -5,19 +5,30 @@ import SwiftUI
 public struct AvatarView: View {
     let name: String
     let size: CGFloat
+    let url: URL?
 
-    public init(name: String, size: CGFloat = 32) {
+    /// Initials on a colour from the name, or the picture at `url` once it loads.
+    public init(name: String, size: CGFloat = 32, url: URL? = nil) {
         self.name = name
         self.size = size
+        self.url = url
     }
 
     public var body: some View {
         let initials = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-        Circle()
+        let placeholder = Circle()
             .fill(Color(hue: Double(name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 360) / 360, saturation: 0.35, brightness: 0.75).gradient)
             .overlay(Text(initials.uppercased()).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white))
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Group {
+            if let url {
+                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { placeholder }
+                    .clipShape(Circle())
+            } else {
+                placeholder
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
