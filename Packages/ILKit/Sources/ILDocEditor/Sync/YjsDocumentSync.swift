@@ -24,8 +24,10 @@ public final class YjsDocumentSync {
         case loading
         case saved
         case saving
-        /// Offline or a server error: edits are kept and retried.
+        /// A server error: edits are kept and retried.
         case notSaved(String)
+        /// Offline: edits are kept on this Mac (the outbox) and sent when the connection is back.
+        case offline(String)
         case readOnly(String)
 
         public var title: String {
@@ -34,10 +36,13 @@ public final class YjsDocumentSync {
             case .saved: "Saved"
             case .saving: "Saving…"
             case .notSaved: "Not saved"
+            case .offline: "Not yet saved"
             case .readOnly: "Read only"
             }
         }
     }
+
+    public static let offlineMessage = "You're offline. Your changes are kept on this Mac and will be saved when you're back online."
 
     public static let newerSchemaMessage = "This document uses newer formatting — update the app to edit it."
 
@@ -64,15 +69,25 @@ public final class YjsDocumentSync {
     @ObservationIgnored private var retryDelay: Duration = .milliseconds(500)
     /// Our client's clock the server has acknowledged; everything after it is unsent.
     @ObservationIgnored private var ackedClock: UInt64 = 0
-    /// Local updates since `ackedClock`, used only when a merged batch is too large.
-    @ObservationIgnored private var pending: [Data] = []
+    /// Local updates since `ackedClock` (mirrored in the outbox; posted one by one only when a
+    /// merged batch is too large).
+    @ObservationIgnored private var pending: [OutboxEntry] = []
+    /// Our clock after the last local update (the next entry's start).
+    @ObservationIgnored private var lastLocalClock: UInt64 = 0
+    /// Clients of earlier sessions whose unsent updates were replayed from the outbox, with the
+    /// server's clock for them: the next post includes everything after it.
+    @ObservationIgnored private var replayFloors: [UInt64: UInt64] = [:]
+    @ObservationIgnored private let outbox: DocumentOutboxStorage?
+    /// Updates replayed from the outbox when the document opened (diagnostics, tests).
+    public private(set) var replayedCount = 0
     /// Awareness events go here (set by `DocumentAwareness`).
     @ObservationIgnored var onAwareness: ((RealtimeEvent) -> Void)?
 
     public init(documentID: String, api: DocumentSyncAPI, hub: RealtimeHub?, myUserID: String?,
                 requestChannels: ((Set<String>) -> Void)? = nil, clientID: UInt64? = nil,
                 batchInterval: Duration = .milliseconds(250), maxUpdateBytes: Int = 256 * 1024,
-                schemaVersion: String = DocSchema.version) {
+                schemaVersion: String = DocSchema.version, outbox: DocumentOutboxStorage? = nil) {
+        self.outbox = outbox
         self.documentID = documentID
         self.api = api
         self.hub = hub
@@ -86,17 +101,24 @@ public final class YjsDocumentSync {
 
     /// Wires to a signed-in session: its API client, realtime hub and channel requests.
     public convenience init(session: Session, documentID: String, clientID: UInt64? = nil,
-                            batchInterval: Duration = .milliseconds(250)) {
+                            batchInterval: Duration = .milliseconds(250), outbox: DocumentOutboxStorage? = nil) {
         self.init(documentID: documentID, api: LiveDocumentSyncAPI(client: session.client, documents: session.documents),
                   hub: session.hub, myUserID: session.me.id,
                   requestChannels: { [weak session] channels in session?.requestChannels(channels, for: "yjs-\(documentID)") },
-                  clientID: clientID, batchInterval: batchInterval)
+                  clientID: clientID, batchInterval: batchInterval, outbox: outbox)
     }
 
     public var channel: String { "doc/\(documentID)" }
     public var awarenessChannel: String { "doc/\(documentID)/awareness" }
     public var isReadOnly: Bool { document?.isReadOnly ?? true }
-    public var hasUnsentChanges: Bool { !pending.isEmpty || (document.map { myClock(in: $0) > ackedClock } ?? false) }
+    public var hasUnsentChanges: Bool {
+        !pending.isEmpty || !replayFloors.isEmpty || (document.map { myClock(in: $0) > ackedClock } ?? false)
+    }
+    /// Local updates not yet acknowledged (also stored in the outbox).
+    public var unsentCount: Int { pending.count }
+    public var isOffline: Bool { if case .offline = status { return true } else { return false } }
+    /// Closing now would leave changes only on this Mac: warn (spec 7.3, offline).
+    public var shouldWarnOnClose: Bool { hasUnsentChanges && isOffline }
 
     // MARK: Open / close
 
@@ -125,9 +147,45 @@ public final class YjsDocumentSync {
         } else {
             status = .saved
         }
+        if !editor.isReadOnly { replayOutbox(into: editor) }
+        lastLocalClock = myClock(in: editor)
         editor.onLocalUpdate = { [weak self] update in self?.enqueue(update) }
         document = editor
+        if !pending.isEmpty {
+            status = .saving
+            scheduleFlush(after: .zero)
+        }
         return editor
+    }
+
+    private var outboxKey: (account: String, document: String)? {
+        guard outbox != nil, let myUserID else { return nil }
+        return (myUserID, documentID)
+    }
+
+    /// Applies what an earlier session couldn't send (quit or crash while offline), skipping what
+    /// the server's state already has, and queues it for the first post.
+    private func replayOutbox(into editor: EditorDocument) {
+        guard let outbox, let key = outboxKey else { return }
+        let stored = outbox.load(account: key.account, document: key.document)
+        guard !stored.isEmpty else { return }
+        let serverVector = (try? Lib0.decodeStateVector(editor.yrs.stateVector())) ?? [:]
+        var unknown: [OutboxEntry] = []
+        for entry in stored where !entry.isKnown(to: serverVector) {
+            do {
+                try editor.yrs.apply(update: entry.update)
+                unknown.append(entry)
+            } catch {
+                logger.error("An outbox update didn't apply: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        for entry in unknown where entry.client != editor.yrs.clientID {
+            replayFloors[entry.client] = min(replayFloors[entry.client] ?? .max, serverVector[entry.client] ?? 0)
+        }
+        pending = unknown
+        replayedCount = unknown.count
+        outbox.replace(with: unknown, account: key.account, document: key.document)
+        if !unknown.isEmpty { logger.info("Replayed \(unknown.count) unsent updates for \(self.documentID, privacy: .public)") }
     }
 
     /// Sends what's unsent and stops listening (window close, quit, sleep).
@@ -142,8 +200,12 @@ public final class YjsDocumentSync {
     // MARK: Sending
 
     private func enqueue(_ update: Data) {
-        guard document?.isReadOnly == false else { return }
-        pending.append(update)
+        guard let document, !document.isReadOnly else { return }
+        let end = myClock(in: document)
+        let entry = OutboxEntry(client: document.yrs.clientID, start: lastLocalClock, end: max(end, lastLocalClock), update: update)
+        lastLocalClock = max(end, lastLocalClock)
+        pending.append(entry)
+        if let key = outboxKey { outbox?.append(entry, account: key.account, document: key.document) }
         if status == .saved { status = .saving }
         scheduleFlush(after: batchInterval)
     }
@@ -170,17 +232,23 @@ public final class YjsDocumentSync {
         let me = document.yrs.clientID
         let now = vector[me] ?? 0
         let hasDeletesOnly = !pending.isEmpty
-        guard now > ackedClock || hasDeletesOnly else { return nil }
+        guard now > ackedClock || hasDeletesOnly || !replayFloors.isEmpty else { return nil }
         vector[me] = ackedClock
         if ackedClock == 0 { vector[me] = nil }
+        // Updates replayed from an earlier session's outbox, under that session's client.
+        for (client, floor) in replayFloors { vector[client] = floor == 0 ? nil : floor }
         return try document.yrs.encodeStateAsUpdate(since: Lib0.encodeStateVector(vector))
+    }
+
+    private func saveOutbox() {
+        if let key = outboxKey { outbox?.replace(with: pending, account: key.account, document: key.document) }
     }
 
     /// Posts everything unsent now. Safe to call at any time.
     public func flush() async {
         guard let document, !document.isReadOnly, !isSending else { return }
         guard let body = try? unsentUpdate() else {
-            pending = []
+            if !pending.isEmpty { pending = []; saveOutbox() }
             if status == .saving { status = .saved }
             return
         }
@@ -194,15 +262,17 @@ public final class YjsDocumentSync {
                 acknowledge(try await api.postUpdate(documentID, body))
             } else {
                 // Too large merged: send the individual updates (each one is a keystroke or a command).
-                for update in pending.prefix(sentCount) {
-                    guard update.count <= maxUpdateBytes else {
+                for entry in pending.prefix(sentCount) {
+                    guard entry.update.count <= maxUpdateBytes else {
                         throw ILError(kind: .api(status: 413, code: "payload_too_large"), message: "This change is too large to save. Undo it and paste in smaller parts.")
                     }
-                    acknowledge(try await api.postUpdate(documentID, update))
+                    acknowledge(try await api.postUpdate(documentID, entry.update))
                 }
             }
             ackedClock = max(ackedClock, clockAtSend)
             pending.removeFirst(min(sentCount, pending.count))
+            replayFloors = [:]
+            saveOutbox()
             retryDelay = .milliseconds(500)
             status = hasUnsentChanges ? .saving : .saved
             if hasUnsentChanges { scheduleFlush(after: batchInterval) }
@@ -214,7 +284,7 @@ public final class YjsDocumentSync {
                 status = .readOnly(failure.message)
                 return
             }
-            status = .notSaved(failure.message)
+            status = failure.kind == .offline ? .offline(Self.offlineMessage) : .notSaved(failure.message)
             if failure.status != 413 && failure.status != 422 {
                 let delay = retryDelay
                 retryDelay = min(retryDelay * 2, .seconds(30))
@@ -279,7 +349,8 @@ public final class YjsDocumentSync {
             if hasUnsentChanges { await flush() }
         } catch {
             logger.error("Catch-up failed: \(error.localizedDescription, privacy: .public)")
-            status = .notSaved(ILError.from(error).message)
+            let failure = ILError.from(error)
+            status = failure.kind == .offline ? .offline(Self.offlineMessage) : .notSaved(failure.message)
         }
     }
 }

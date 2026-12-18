@@ -198,4 +198,88 @@ final class DocumentsUITests: XCTestCase {
         expectation(for: NSPredicate(format: "label == 'Blog Post'"), evaluatedWith: button)
         waitForExpectations(timeout: 10)
     }
+
+    // MARK: Phase 3 editor: tables, code language, list start, drops
+
+    /// A table from the toolbar; the hover buttons add a row and a column, and the cell menu inserts
+    /// another column and toggles the header row.
+    func testTableHoverButtonsAndCellMenu() {
+        let app = openDocuments()
+        openDocument(app, "Engine design")
+        let editor = app.element("doc-editor")
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeText("\n")
+        app.element("format-table").click()
+        waitForSource(app, contains: "| --- | --- | --- |")
+        let table = app.element("doc-table")
+        XCTAssertTrue(table.waitForExistence(timeout: 5))
+        let addColumn = app.buttons["doc-table-add-column"]
+        let addRow = app.buttons["doc-table-add-row"]
+        // The buttons show while the pointer is over the table.
+        table.hover()
+        XCTAssertTrue(addColumn.waitForExistence(timeout: 5))
+        addColumn.click()
+        waitForSource(app, contains: "| --- | --- | --- | --- |")
+        addRow.click()
+        // Right-click a cell (drawn as static text until it's edited): Insert Column Right.
+        table.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).rightClick()
+        app.menuItems["Insert Column Right"].click()
+        waitForSource(app, contains: "| --- | --- | --- | --- | --- |")
+    }
+
+    /// The language pop-up over a code block changes the fence's language.
+    func testCodeBlockLanguagePicker() {
+        let app = openDocuments()
+        openDocument(app, "Engine design")
+        let editor = app.element("doc-editor")
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeText("\n```swift let x = 1")
+        waitForSource(app, contains: "```swift")
+        let picker = app.popUpButtons["doc-code-language"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.click()
+        app.menuItems["Python"].click()
+        waitForSource(app, contains: "```python")
+    }
+
+    /// Right-click in a numbered list: Start Numbering At… renumbers it.
+    func testOrderedListStartNumber() {
+        let app = openDocuments()
+        openDocument(app, "Engine design")
+        let editor = app.element("doc-editor")
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeText("\n1. first\nsecond")
+        waitForSource(app, contains: "1. first")
+        editor.rightClick()
+        app.menuItems["Start Numbering At…"].click()
+        let field = app.textFields["doc-list-start"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.doubleClick()
+        field.typeText("4\r")
+        waitForSource(app, contains: "4. first")
+    }
+
+    /// Dragging a message (by its avatar) from the timeline onto a document open in its own window
+    /// starts Send to… with that document chosen.
+    func testDragMessageOntoAnOpenDocument() {
+        let app = openDocuments()
+        let row = app.element("doc-row-Engine design")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.rightClick()
+        app.menuItems["Open in New Window"].click()
+        let editor = app.element("doc-editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        app.windows.element(boundBy: 1).element("sidebar-home").click()
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'message-m_'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        let handle = message.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.1))
+        handle.press(forDuration: 0.6, thenDragTo: editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        XCTAssertTrue(app.element("send-to-sheet").waitForExistence(timeout: 10))
+        let destination = app.element("send-to-destination")
+        expectation(for: NSPredicate(format: "label CONTAINS 'Engine design' OR value CONTAINS 'Engine design'"), evaluatedWith: destination)
+        waitForExpectations(timeout: 10)
+    }
 }

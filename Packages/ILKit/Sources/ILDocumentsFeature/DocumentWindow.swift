@@ -104,7 +104,7 @@ struct LoadedDocumentView: View {
     @State private var jobs: JobRunner
     @State private var action = ActionState()
     @State private var inspector: InspectorPane?
-    @State private var sendSource: SendSource?
+    @State private var sendRequest: SendSourceBox?
     @State private var showPreview: Bool
     @State private var writingMode = false
     @State private var renaming = false
@@ -159,6 +159,7 @@ struct LoadedDocumentView: View {
             formatter: formatter, canEdit: backend.canEdit && backend.isLoaded, insertImage: { pickImage() }))
         .task(id: backend.isLoaded) {
             draftTitle = backend.document?.title ?? ""
+            backend.onSendDrop = { source, destination in sendRequest = SendSourceBox(source: source, destination: destination) }
             if backend.isLoaded, backend.isLive { await loadComments() }
         }
         .onChange(of: comments) { showComments() }
@@ -173,8 +174,19 @@ struct LoadedDocumentView: View {
         .sheet(isPresented: Binding(get: { backend.conflict != nil }, set: { _ in })) {
             if let conflict = backend.conflict { MergeSheet(conflict: conflict) { resolution in Task { await backend.resolve(resolution) } } }
         }
-        .sheet(item: Binding(get: { sendSource.map(SendSourceBox.init) }, set: { sendSource = $0?.source })) { box in
-            SendToSheet(source: box.source).environment(session)
+        .sheet(item: $sendRequest) { box in
+            Group {
+                if let destination = box.destination {
+                    SendToSheet(source: box.source, destination: destination)
+                } else {
+                    SendToSheet(source: box.source)
+                }
+            }
+            .environment(session)
+        }
+        .warnBeforeClosing(.init(title: "This document has changes that aren't saved yet",
+                                 message: "You're offline. The changes are kept on this Mac and will be saved the next time you open the document while online.")) {
+            backend.shouldWarnOnClose
         }
         .sheet(isPresented: Binding(get: { linkDraft != nil }, set: { if !$0 { linkDraft = nil } })) {
             LinkSheet(url: linkDraft ?? "", isEditing: !(linkDraft ?? "").isEmpty) { result in
@@ -261,7 +273,7 @@ struct LoadedDocumentView: View {
                     Button(document.isPublished ? "Blog Post" : "Publish") { showingPublish = true }
                         .accessibilityIdentifier("doc-publish")
                 }
-                Button { sendSource = .document(document.id) } label: { Label("Send to…", systemImage: "paperplane") }
+                Button { sendRequest = SendSourceBox(source: .document(document.id)) } label: { Label("Send to…", systemImage: "paperplane") }
                     .help("Send to…")
                     .accessibilityIdentifier("doc-send-to-toolbar")
                 moreMenu(document)
@@ -294,7 +306,7 @@ struct LoadedDocumentView: View {
 
     private func moreMenu(_ document: DocumentItem) -> some View {
         Menu {
-            Button("Send to…") { sendSource = .document(document.id) }
+            Button("Send to…") { sendRequest = SendSourceBox(source: .document(document.id)) }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .accessibilityIdentifier("doc-send-to")
             Button("Send Selection…") { sendSelection() }
@@ -408,6 +420,14 @@ struct LoadedDocumentView: View {
         } else {
             HSplitView {
                 backend.editorView(writingMode: writingMode)
+                    // The Yjs editor takes drops itself (after the heading under the pointer);
+                    // the Markdown editor's drops land here.
+                    .dropDestination(for: SendDragItem.self) { items, _ in
+                        guard !backend.isLive, backend.canEdit, let source = SendDragItem.source(merging: items) else { return false }
+                        let destination = SendDestination.intoDocument(id: backend.documentID, afterHeading: nil)
+                        Task { @MainActor in sendRequest = SendSourceBox(source: source, destination: destination) }
+                        return true
+                    }
                     .frame(minWidth: 280, maxWidth: writingMode ? 760 : .infinity, maxHeight: .infinity)
                     .frame(maxWidth: .infinity)
                 if showPreview && !writingMode { sidePane }
@@ -474,7 +494,7 @@ struct LoadedDocumentView: View {
     private func sendSelection() {
         let source = formatter.selectedSource
         guard !source.isEmpty else { return }
-        sendSource = .selection(source)
+        sendRequest = SendSourceBox(source: .selection(source))
     }
 
     private func startRename() {

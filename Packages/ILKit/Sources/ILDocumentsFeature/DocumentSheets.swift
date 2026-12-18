@@ -80,6 +80,8 @@ struct MergeSheet: View {
 
 /// Identifiable wrapper for presenting Send to….
 struct SendSourceBox: Identifiable {
+    let id = UUID()
     let source: SendSource
-    var id: String { "\(source)" }
+    /// Preselected when it came from a drop onto the document (spec 12, "Other ways in").
+    var destination: SendDestination?
 }

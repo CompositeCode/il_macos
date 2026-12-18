@@ -13,6 +13,8 @@ import SwiftUI
 @Observable
 final class LiveEditingBackend: DocumentEditingBackend {
     static var schemaVersion: String { DocSchema.version }
+    /// Unsent updates survive quit and crash here (the app's container), per account and document.
+    static let outbox = FileOutboxStorage.appDefault()
 
     let documentID: String
     let collaboration: CollaborativeDocumentEditor
@@ -23,6 +25,8 @@ final class LiveEditingBackend: DocumentEditingBackend {
     private(set) var plainText = ""
     private(set) var versionsStamp = 0
     var error: ILError?
+    @ObservationIgnored var onSendDrop: ((SendSource, SendDestination) -> Void)?
+    var shouldWarnOnClose: Bool { collaboration.sync.shouldWarnOnClose }
 
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let liveFormatter = LiveFormatter()
@@ -34,7 +38,7 @@ final class LiveEditingBackend: DocumentEditingBackend {
         self.session = session
         self.documentID = documentID
         self.openRoute = openRoute
-        collaboration = CollaborativeDocumentEditor(session: session, documentID: documentID)
+        collaboration = CollaborativeDocumentEditor(session: session, documentID: documentID, outbox: Self.outbox)
         formatter = liveFormatter
     }
 
@@ -49,6 +53,7 @@ final class LiveEditingBackend: DocumentEditingBackend {
         case .saving: SaveIndicator(title: "Saving…", kind: .saving, reason: nil, canRetry: false)
         case .saved: SaveIndicator(title: "Saved", kind: .idle, reason: nil, canRetry: false)
         case .notSaved(let reason): SaveIndicator(title: "Not saved", kind: .warning, reason: reason, canRetry: true)
+        case .offline(let reason): SaveIndicator(title: "Not yet saved", kind: .warning, reason: reason, canRetry: true)
         case .readOnly(let reason): SaveIndicator(title: "Read only", kind: .idle, reason: reason, canRetry: false)
         }
     }
@@ -86,6 +91,13 @@ final class LiveEditingBackend: DocumentEditingBackend {
         bridge.textView.setAccessibilityIdentifier("doc-editor")
         bridge.embeds = SessionEmbedProvider(session: session, open: openRoute)
         liveFormatter.bridge = bridge
+        bridge.onSendItemsDropped = { [weak self] items, heading in
+            guard let self, let source = SendDragItem.source(merging: items) else { return }
+            let destination = SendDestination.intoDocument(id: self.documentID, afterHeading: heading)
+            guard source.canDrop(into: destination) else { return }
+            // Present after the drag session ends.
+            Task { @MainActor [weak self] in self?.onSendDrop?(source, destination) }
+        }
         collaboration.onDocumentChange = { [weak self] in self?.scheduleRefresh() }
         refreshText()
         isLoaded = true

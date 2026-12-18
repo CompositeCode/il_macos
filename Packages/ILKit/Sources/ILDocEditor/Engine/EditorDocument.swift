@@ -12,7 +12,7 @@ protocol EditorDocumentObserver: AnyObject {
     /// Cell editors find their path through the main editor, so they refresh after it.
     var isCellEditor: Bool { get }
     /// Before a change this observer didn't make: remember the selection as relative positions.
-    func documentWillChange()
+    func documentWillChange(scope: [Int]?)
     /// After a change. `scope` is the path that changed (nil: anything, e.g. a remote update).
     func documentDidChange(scope: [Int]?, origin: AnyObject?)
 }
@@ -87,7 +87,7 @@ public final class EditorDocument {
     /// Notifies the other views (the caller has already updated itself).
     func didChangeLocally(scope: [Int], origin: AnyObject) {
         for observer in liveObservers where observer !== origin {
-            observer.documentWillChange()
+            observer.documentWillChange(scope: scope)
         }
         for observer in liveObservers where observer !== origin {
             observer.documentDidChange(scope: scope, origin: origin)
@@ -107,7 +107,7 @@ public final class EditorDocument {
 
     private func runAll(_ body: () -> Data?) {
         let views = liveObservers
-        views.forEach { $0.documentWillChange() }
+        views.forEach { $0.documentWillChange(scope: nil) }
         var update: Data?
         lastChangedTopLevel = yrs.trackingTopLevelChanges { update = body() }
         views.forEach { $0.documentDidChange(scope: nil, origin: nil) }
@@ -126,7 +126,7 @@ public final class EditorDocument {
             return
         }
         let views = liveObservers
-        views.forEach { $0.documentWillChange() }
+        views.forEach { $0.documentWillChange(scope: nil) }
         defer {
             views.forEach { $0.documentDidChange(scope: nil, origin: nil) }
             lastChangedTopLevel = nil

@@ -62,14 +62,22 @@ public enum Normalizer {
         case "tableCell", "tableHeader":
             if kids.isEmpty { changed = true; kids = [PMNode(type: "paragraph")] }
         case "table":
-            let widths = kids.map { row in row.children.reduce(0) { $0 + Int($1.attrs?["colspan"]?.numberValue ?? 1) } }
-            let width = widths.max() ?? 0
-            for (i, row) in kids.enumerated() where widths[i] < width {
+            // prosemirror-tables `fixTables`: fill holes with empty cells (header cells in header
+            // rows) and clip row spans that run past the last row. Merged cells count on the grid.
+            let candidate = PMNode(type: node.type, attrs: node.attrs, content: kids)
+            let map = TableMap(candidate)
+            let overlong = candidate.children.enumerated().contains { r, row in row.children.contains { $0.rowspan > kids.count - r } }
+            if map.isRagged || overlong {
                 changed = true
-                // prosemirror-tables `fixTables`: pad short rows with empty cells (header rows with headers).
-                let cellType = row.children.allSatisfy { $0.type == "tableHeader" } && !row.children.isEmpty ? "tableHeader" : "tableCell"
-                let padding = (0..<(width - widths[i])).map { _ in Tables.emptyCell(cellType) }
-                kids[i] = PMNode(type: row.type, attrs: row.attrs, content: row.children + padding)
+                var layout = TableLayout(candidate)
+                for r in 0..<map.height {
+                    let header = layout.isHeaderRow(r)
+                    for c in 0..<map.width where map.grid[r][c] == nil {
+                        layout.cells.append(.init(node: Tables.emptyCell(header ? "tableHeader" : "tableCell"),
+                                                  rect: CellRect(top: r, left: c, bottom: r + 1, right: c + 1)))
+                    }
+                }
+                kids = layout.table().children
             }
         default:
             break
