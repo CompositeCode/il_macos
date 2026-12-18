@@ -1170,6 +1170,10 @@ The core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlin
 | A-21 | DM report reasons: `POST /v1/dm/conversations/{id}/report` reuses the message reasons (spam, harassment, misinformation, inappropriate, illegal, other), but the help lists Spam, Harassment or bullying, Hateful conduct, Illegal content, Something else. The app maps "Hateful conduct" to `inappropriate` | — (new, found in Phase 2) | Open | Phase 2 (mapped) |
 | A-22 | No `GET /v1/dm/messages/{id}`: `dm.message.updated`, `dm.message.deleted` and `dm.reaction` carry only an ID, so an edit to an older message refreshes only when it scrolls back into the loaded page | — (new, found in Phase 2) | Open | Phase 2 |
 | A-23 | Member blog listings (`GET /v1/users/{id}/blog`) return `DocumentMeta` without `author`; the app fills it from the person requested | — (found in Phase 6) | Worked around | — |
+| A-24 | `GET /v1/documents/{id}/export` documents only `text/markdown`, but `format=html` returns `text/html` | — (found in Phase 3) | Worked around (response relabelled in `ContractShimMiddleware`) | — |
+| A-25 | `POST /v1/documents/{id}/publish` has no field for the hero image's alt text; the app sets it with `PATCH /v1/media/{id}` first | — (found in Phase 3) | Worked around | — |
+| A-26 | Some request fields can't be expressed through the generated client: share-link `expires_at` (an `anyOf` of an enum and null), comment `anchor`, and an explicit `null` `folder_id` / `parent_id` to move to the top level. Simplifying these schemas would remove the app's body-patch shim | — (found in Phase 3) | Worked around (`withBodyPatch`) | — |
+| — | Client-side, not an API gap: swift-openapi-generator percent-encodes the `If-Match` header (`W/"3"` → `W%2F%223%22`), which would make every document save fail; `ContractShimMiddleware` decodes it | — | Fixed in the app | — |
 
 Also now available but not used by decision: native linking for Bluesky, X, GitHub, LinkedIn and Mastodon (#539; D-6 keeps account management on the website). `GET /v1/ai/generations/{id}` (#537) is used as the AI fallback when realtime is down.
 
@@ -1180,7 +1184,7 @@ Also now available but not used by decision: native linking for Bluesky, X, GitH
 | 0 Foundations | Built: generated client (vendored contract, `$defs` preprocessing), auth with single-flight refresh, error mapping, lenient ISO 8601 dates, AppSync Events realtime, accounts (up to 5), terms gate, link router, in-process mock API, app target, CI | Package flow tests; auth UI tests |
 | 1 Messages, People, Notifications | Built: timelines incl. Org tab, composer (media, alt text, cross-post targets with split preview, AI writing assistant, schedule, CW, extra tags, org visibility, threads), message actions, threads, drafts, scheduled, bookmarks, tags, search, profiles, follow requests, Explore, inbox, Preferences, Privacy & Safety | Flow tests; UI tests written |
 | 2 Direct messages | Built (images in DMs pending) | Flow tests; UI tests written |
-| 3 Documents and Blog | Blog reader built; Documents in progress; editing engine waits on spike S-1 | — |
+| 3 Documents and Blog | Built: Blog reader; document browser, folders, templates, Markdown editor with the live-edit guard (behind `DocumentContentStore`), comments, versions, share sheet, job runner, export/print, publishing, Powered documents. Yjs engine (`ILDocModel`, spike S-1 merged) is wired in after Lists (D-22) | Flow tests; ILDocModel tests; UI tests written |
 | 4 Lists | Waits on spike S-2 | — |
 | 5 Send to…, AI series, Organizations | Organizations built | Flow tests; UI tests written |
 | 6 Settings | Built: all nine sections, step-up | Flow tests; UI tests written |
