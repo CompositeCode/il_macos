@@ -1101,7 +1101,7 @@ The work runs in three stages: **build** (Phases 0–6), **beta** (Phase 7), the
 | **9 — After 1.0** | Sparkle auto-updates, universal links (#549), Quick Look and Services, opt-in Spotlight indexing of own documents and lists, localisation, and anything D-22/D-24/D-25 defer. | 8 | Update 1.0 → 1.x via Sparkle keeps Trash uninstall working |
 | **Later** | Desktop folder sync for documents (7.13), widgets, Shortcuts / App Intents ("Post a message", "Add row to list"). | — | — |
 
-Phases 2 and 3 can run in parallel once Phase 1's shared components exist: DMs don't touch Documents. If spike S-1 is inconclusive, swap Phases 3 and 4 (Lists first) so the Yjs work gets more time without stalling the plan; Lists only needs the share sheet and job runner, which then move into Phase 4.
+Phases 2 and 3 can run in parallel once Phase 1's shared components exist: DMs don't touch Documents. **After spike S-1 (2026-12-17):** Phase 3 is split. Everything in Documents except the editing engine (browser, folders, templates, sharing, comments, versions, export, publishing, and the Markdown editor with the live-edit guard) is built now; the Yjs editing engine follows Lists, starting with a two-week gate on the TextKit 2 bridge and tables (D-22). The yrs library is built by `scripts/build-yrs.sh` (Rust) and should become a release asset with a checksum before beta.
 
 ### 17.3 Shared components and where they're built
 
