@@ -9,6 +9,8 @@ protocol GridTableKeyboardHandler: AnyObject {
     func gridCopy()
     func gridPaste()
     func gridDeleteSelectedRows()
+    /// ↑/↓ (⇧ extends). Returns false to let `NSTableView` handle the key.
+    func gridMoveRowSelection(by delta: Int, extending: Bool) -> Bool
 }
 
 /// `NSTableView` with a spreadsheet keyboard model on top of row selection:
@@ -33,6 +35,12 @@ final class GridTableView: NSTableView {
             keyboardHandler?.gridMoveSelectedRows(.up)
         case Key.down where modifiers.contains(.option):
             keyboardHandler?.gridMoveSelectedRows(.down)
+        case Key.up where modifiers.subtracting([.numericPad, .function, .shift]).isEmpty
+                && keyboardHandler?.gridMoveRowSelection(by: -1, extending: modifiers.contains(.shift)) == true:
+            break
+        case Key.down where modifiers.subtracting([.numericPad, .function, .shift]).isEmpty
+                && keyboardHandler?.gridMoveRowSelection(by: 1, extending: modifiers.contains(.shift)) == true:
+            break
         case Key.left where modifiers.subtracting([.numericPad, .function]).isEmpty:
             keyboardHandler?.gridMoveFocus(by: -1, wrapsRows: false)
         case Key.right where modifiers.subtracting([.numericPad, .function]).isEmpty:

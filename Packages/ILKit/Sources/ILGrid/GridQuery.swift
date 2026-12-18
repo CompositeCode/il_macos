@@ -144,6 +144,12 @@ public protocol GridDataSource: AnyObject {
     func visibleRangeDidChange(_ range: Range<Int>)
     /// Single subscriber (the table) for row and count changes.
     var changeHandler: (@MainActor (GridDataSourceChange) -> Void)? { get set }
+    /// False while `rowCount` is a lower bound (the server capped `total`).
+    var isCountExact: Bool { get }
+}
+
+public extension GridDataSource {
+    var isCountExact: Bool { true }
 }
 
 public enum GridDataSourceChange: Equatable, Sendable {

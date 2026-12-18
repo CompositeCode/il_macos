@@ -40,11 +40,16 @@ public struct GridField: Identifiable, Hashable, Sendable {
     /// `validation.currency` for `currency` fields.
     public var currencyCode: String?
     public var width: Double
+    /// `validation.multiple` (person and link-to-row fields hold an array).
+    public var isMultiple: Bool
+    /// `validation.list_id` for link-to-row fields.
+    public var referenceListID: String?
 
     public var id: String { key }
 
     public init(key: String, label: String, type: GridFieldType, options: [GridFieldOption] = [],
-                ratingMax: Int = 5, currencyCode: String? = nil, width: Double = 140) {
+                ratingMax: Int = 5, currencyCode: String? = nil, width: Double = 140,
+                isMultiple: Bool = false, referenceListID: String? = nil) {
         self.key = key
         self.label = label
         self.type = type
@@ -54,6 +59,8 @@ public struct GridField: Identifiable, Hashable, Sendable {
         self.ratingMax = ratingMax
         self.currencyCode = currencyCode
         self.width = width
+        self.isMultiple = isMultiple
+        self.referenceListID = referenceListID
     }
 }
 

@@ -29,6 +29,39 @@ struct ListWindowModelTests {
         #expect(await eventually { model.boardRows.count == 4 })
     }
 
+    @Test func groupingATableSortsByTheGroupFieldAndShowsHeaders() async throws {
+        let session = try await signedIn(mock)
+        let list = try await readingLog(session)
+        let model = ListWindowModel(listID: list.id)
+        await model.load(session)
+        await model.applySort(GridSort(key: "rating", direction: .descending))
+        await model.applyGroup("status")
+        #expect(model.effectiveSort == GridSort(key: "status"), "one server sort key: the group field")
+        let grouping = try #require(model.grouping)
+        #expect(grouping.field.key == "status")
+        let grid = try #require(model.grid)
+        #expect(grid.groupKey == "status")
+        #expect(await eventually { grid.cache.query.sort == GridSort(key: "status") })
+
+        let controller = GridTableController(dataSource: grid.cache, fields: grid.gridFields)
+        controller.setGrouping(grouping)
+        grid.controller = controller
+        await grid.cache.waitUntilIdle()
+        #expect(await eventually { controller.layout?.headers.count == 3 })
+        let headers = controller.layout?.headers ?? []
+        #expect(headers.map { controller.groupLabel(for: $0.key) } == ["Done", "Reading", "To read"])
+        #expect(headers.map(\.countText) == ["2", "1", "1"])
+        #expect(controller.tableView.numberOfRows == 7)
+
+        // A header click on another column can't re-sort a grouped table; on the group column it flips direction.
+        grid.actions.sortChanged(GridSort(key: "title"))
+        #expect(grid.message != nil)
+        #expect(grid.cache.query.sort == GridSort(key: "status"))
+        grid.actions.sortChanged(GridSort(key: "status", direction: .descending))
+        #expect(grid.cache.query.sort == GridSort(key: "status", direction: .descending))
+        #expect(await eventually { controller.layout.map { $0.headers.map { controller.groupLabel(for: $0.key) } } == ["To read", "Reading", "Done"] })
+    }
+
     @Test func filterSortAndHiddenFieldsAreSavedToAnEditableView() async throws {
         let session = try await signedIn(mock)
         let list = try await readingLog(session)

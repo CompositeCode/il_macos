@@ -51,6 +51,8 @@ final class ListGridModel {
     var message: String?
     private(set) var selection = IndexSet()
     var isEditable = true
+    /// The field the table is grouped by; header clicks on other columns can't change the sort then.
+    var groupKey: String?
 
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored weak var controller: GridTableController?
@@ -98,6 +100,21 @@ final class ListGridModel {
             paste: { [weak self] plan in Task { await self?.paste(plan) } },
             sortChanged: { [weak self] sort in
                 guard let self else { return }
+                if let groupKey, sort?.key != groupKey {
+                    // One server sort key: a grouped table stays sorted by its group field (either direction).
+                    let flipped = GridSort(key: groupKey, direction: cache.query.sort?.direction == .ascending ? .descending : .ascending)
+                    if sort != nil {
+                        message = "Grouped rows are sorted by the group field. Ungroup to sort by another column."
+                        controller?.setSort(cache.query.sort)
+                        return
+                    }
+                    var query = cache.query
+                    query.sort = flipped
+                    setQuery(query)
+                    controller?.setSort(flipped)
+                    onSortChange?(flipped)
+                    return
+                }
                 var query = cache.query
                 query.sort = sort
                 setQuery(query)

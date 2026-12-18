@@ -202,6 +202,7 @@ extension GridField {
         }
         self.init(key: field.key, label: field.label, type: type, options: options,
                   ratingMax: field.validation?["max"]?.intValue ?? 5, currencyCode: field.validation?["currency"]?.stringValue,
-                  width: width ?? defaultWidth)
+                  width: width ?? defaultWidth, isMultiple: field.validation?["multiple"]?.boolValue == true,
+                  referenceListID: field.validation?["list_id"]?.stringValue)
     }
 }

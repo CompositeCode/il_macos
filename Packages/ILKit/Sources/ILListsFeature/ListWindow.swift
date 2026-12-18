@@ -438,7 +438,7 @@ public struct ListWindow: View {
             RowTreeView(model: model, selection: $selectedBoardRowID)
         default:
             if let grid = model.grid {
-                DataGridView(dataSource: grid.cache, fields: grid.gridFields, sort: model.effectiveSort,
+                DataGridView(dataSource: grid.cache, fields: grid.gridFields, sort: model.effectiveSort, grouping: model.grouping,
                              isEditable: list.canEditRows, actions: grid.actions) { controller in
                     grid.controller = controller
                     grid.undoManager = undoManager

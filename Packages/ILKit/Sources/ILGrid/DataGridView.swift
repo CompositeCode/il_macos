@@ -8,15 +8,18 @@ public struct DataGridView: NSViewRepresentable {
     let dataSource: any GridDataSource
     let fields: [GridField]
     let sort: GridSort?
+    let grouping: GridGrouping?
     let isEditable: Bool
     let actions: DataGridActions
     let onReady: (@MainActor (GridTableController) -> Void)?
 
-    public init(dataSource: any GridDataSource, fields: [GridField], sort: GridSort? = nil, isEditable: Bool = true,
-                actions: DataGridActions = DataGridActions(), onReady: (@MainActor (GridTableController) -> Void)? = nil) {
+    public init(dataSource: any GridDataSource, fields: [GridField], sort: GridSort? = nil, grouping: GridGrouping? = nil,
+                isEditable: Bool = true, actions: DataGridActions = DataGridActions(),
+                onReady: (@MainActor (GridTableController) -> Void)? = nil) {
         self.dataSource = dataSource
         self.fields = fields
         self.sort = sort
+        self.grouping = grouping
         self.isEditable = isEditable
         self.actions = actions
         self.onReady = onReady
@@ -31,6 +34,7 @@ public struct DataGridView: NSViewRepresentable {
         controller.actions = actions
         controller.isEditable = isEditable
         controller.setSort(sort)
+        controller.setGrouping(grouping)
         onReady?(controller)
         return controller.scrollView
     }
@@ -42,5 +46,6 @@ public struct DataGridView: NSViewRepresentable {
         controller.setDataSource(dataSource)
         controller.setFields(fields)
         controller.setSort(sort)
+        controller.setGrouping(grouping)
     }
 }

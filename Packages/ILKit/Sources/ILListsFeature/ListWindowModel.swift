@@ -57,8 +57,18 @@ final class ListWindowModel {
         GridQuery(filter: filter.isEmpty ? Optional<JSONValue>.none : filter.json, sort: effectiveSort, search: search.isEmpty ? nil : search)
     }
 
-    /// The API sorts by one key, so grouping a table sorts by the group field unless a sort is chosen.
-    var effectiveSort: GridSort? { sort ?? groupBy.map { GridSort(key: $0) } }
+    /// The API sorts by one key, so a grouped table sorts by the group field (in the chosen direction when the
+    /// sort is on that field): a group's rows are then contiguous and the grid can put one header above them.
+    var effectiveSort: GridSort? {
+        guard let groupBy, kind == "table" else { return sort ?? groupBy.map { GridSort(key: $0) } }
+        return GridSort(key: groupBy, direction: sort?.key == groupBy ? sort?.direction ?? .ascending : .ascending)
+    }
+
+    /// The table's grouping (group headers in the grid), when grouped by a known field.
+    var grouping: GridGrouping? {
+        guard kind == "table", let groupBy, let field = fields.first(where: { $0.key == groupBy }) else { return nil }
+        return GridGrouping(field: GridField(field))
+    }
 
     // MARK: Loading
 
@@ -253,6 +263,7 @@ final class ListWindowModel {
                 grid?.setQuery(query)
             }
             grid?.isEditable = list.canEditRows
+            grid?.groupKey = grouping?.field.key
             grid?.setFields(fields, hidden: hidden, order: currentView?.columnOrder ?? [],
                             widths: (currentView?.config["column_widths"]?.objectValue ?? [:]).compactMapValues { $0.intValue.map(Double.init) })
         } else if reloadRows || boardRows.isEmpty {

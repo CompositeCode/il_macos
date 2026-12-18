@@ -10,6 +10,10 @@ struct GridCellContent {
     var isEditable: Bool
     /// Initials of someone else whose cell cursor is here (realtime presence).
     var presence: String? = nil
+    /// Text from the grid owner instead of the raw value (names for person and link-to-row IDs).
+    var displayText: String? = nil
+
+    var text: String { displayText ?? CellValueCodec.display(value, for: field) }
 }
 
 @MainActor
@@ -73,7 +77,7 @@ class GridCellView: NSTableCellView {
     }
 
     func accessibilityText(for content: GridCellContent) -> String {
-        CellValueCodec.display(content.value, for: content.field)
+        content.text
     }
 
     /// Cell draws since launch (measurement: draws per frame tell whether scrolling redraws old rows).
@@ -159,7 +163,7 @@ final class GridTextCellView: GridCellView {
 
     override func configure(_ content: GridCellContent) {
         super.configure(content)
-        displayText = content.isPlaceholder ? "" : CellValueCodec.display(content.value, for: content.field)
+        displayText = content.isPlaceholder ? "" : content.text
     }
 
     override func drawContent(_ content: GridCellContent, in rect: NSRect) {
