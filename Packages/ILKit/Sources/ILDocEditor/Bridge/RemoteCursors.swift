@@ -62,7 +62,7 @@ extension DocumentModelBridge {
         return cursors
     }
 
-    private func textRange(_ range: NSRange) -> NSTextRange? {
+    func textRange(_ range: NSRange) -> NSTextRange? {
         guard let content = textView.textContentStorage,
               let start = content.location(content.documentRange.location, offsetBy: range.location),
               let end = content.location(start, offsetBy: range.length) else { return nil }
@@ -71,15 +71,13 @@ extension DocumentModelBridge {
 
     private func drawRemoteCursors(_ cursors: [RemoteCursor]) {
         guard let layout = textView.textLayoutManager else { return }
-        layout.removeRenderingAttribute(.backgroundColor, for: layout.documentRange)
         let overlay = remoteCursorOverlay
         var marks: [RemoteCursorOverlay.Mark] = []
+        remoteSelections = []
         for cursor in cursors {
             let color = NSColor(hexString: cursor.color)
             let lo = min(cursor.anchor, cursor.head), hi = max(cursor.anchor, cursor.head)
-            if hi > lo, let range = textRange(NSRange(location: lo, length: hi - lo)) {
-                layout.addRenderingAttribute(.backgroundColor, value: color.withAlphaComponent(0.25), for: range)
-            }
+            if hi > lo { remoteSelections.append((NSRange(location: lo, length: hi - lo), color.withAlphaComponent(0.25))) }
             guard let caretRange = textRange(NSRange(location: cursor.head, length: 0)) else { continue }
             layout.ensureLayout(for: caretRange)
             var caret: CGRect?
@@ -92,6 +90,7 @@ extension DocumentModelBridge {
                 marks.append(.init(caret: caret.offsetBy(dx: origin.x, dy: origin.y), name: cursor.name, color: color))
             }
         }
+        redrawHighlights()
         overlay.frame = textView.bounds
         overlay.marks = marks
     }

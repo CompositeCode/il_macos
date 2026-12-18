@@ -53,12 +53,14 @@ extension MockInterlinedList {
 
     /// A Markdown write (`PUT /content`, version restore) converted into the live Yjs document,
     /// writing only the difference.
-    func yjsImportMarkdown(_ id: String, _ markdown: String) {
-        guard let document = yjs.documents[id] else { return } // seeded from Markdown on first use
+    /// Returns the update and its watermarks, so open editors receive it as `doc.update`.
+    @discardableResult
+    func yjsImportMarkdown(_ id: String, _ markdown: String) -> (update: Data, watermark: Int, previous: Int)? {
+        guard let document = yjs.documents[id] else { return nil } // seeded from Markdown on first use
         let tree = MockMarkdownImport.document(markdown)
-        if (try? document.replaceChildren(of: [], range: 0..<(document.childCount(at: [])), with: tree.children)) != nil {
-            _ = yjsStored(id)
-        }
+        guard let update = try? document.replaceChildren(of: [], range: 0..<(document.childCount(at: [])), with: tree.children) else { return nil }
+        let (watermark, previous) = yjsStored(id)
+        return (update, watermark, previous)
     }
 
     // MARK: Test hooks

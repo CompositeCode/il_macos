@@ -20,6 +20,8 @@ public final class YrsDocument {
     let doc: UnsafeMutablePointer<YDoc>
     let fragment: UnsafeMutablePointer<Branch>
     private let sink = UpdateSink()
+    /// Which top-level children changed (`trackingTopLevelChanges`), fed by a deep observer.
+    let changes = TopLevelChanges()
     /// Origin attached to local write transactions. `YrsUndoManager` tracks only this origin, so
     /// undo reverts your own changes and never a collaborator's (y-prosemirror's `yUndoPlugin`).
     public var localOrigin: String?
@@ -43,6 +45,7 @@ public final class YrsDocument {
             }
         }
         ytransaction_commit(txn)
+        observeTopLevelChanges()
     }
 
     /// Creates a document from a `GET /v1/documents/{id}/state` body.

@@ -31,6 +31,10 @@ public final class DocTextView: NSTextView {
         view.drawsBackground = true
         view.backgroundColor = .textBackgroundColor
         view.setAccessibilityLabel("Document")
+        // Writing Tools rewrites in place as plain text; the bridge diffs each line, so block
+        // structure and untouched marks survive (rich results would be flattened anyway).
+        view.writingToolsBehavior = .complete
+        view.allowedWritingToolsResultOptions = [.plainText]
         return view
     }
 
@@ -77,6 +81,7 @@ public final class DocTextView: NSTextView {
 
     public override func insertNewline(_ sender: Any?) {
         guard let bridge, !hasMarkedText() else { return super.insertNewline(sender) }
+        if bridge.slashMenu.isOpen, bridge.slashMenu.choose() { return }
         if NSApp?.currentEvent?.modifierFlags.contains(.shift) == true { bridge.insertHardBreak() } else { bridge.insertNewline() }
     }
 
@@ -88,6 +93,7 @@ public final class DocTextView: NSTextView {
     public override func insertParagraphSeparator(_ sender: Any?) { insertNewline(sender) }
 
     public override func insertTab(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen, menu.choose() { return }
         if bridge?.indent(true) == true { return }
         super.insertTab(sender)
     }
@@ -98,6 +104,7 @@ public final class DocTextView: NSTextView {
     }
 
     public override func deleteBackward(_ sender: Any?) {
+        if !hasMarkedText(), bridge?.undoInputRule() == true { return }
         if !hasMarkedText(), bridge?.deleteBackwardAtLineStart() == true { return }
         super.deleteBackward(sender)
     }
@@ -107,16 +114,122 @@ public final class DocTextView: NSTextView {
         super.deleteForward(sender)
     }
 
-    // MARK: Paste and drop
+    // MARK: Arrow keys (slash menu, tables)
+
+    public override func moveUp(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen, !menu.items.isEmpty { menu.move(by: -1); return }
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.up, moveWithTextSystem: { super.moveUp(sender) }) else { return super.moveUp(sender) }
+    }
+
+    public override func moveDown(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen, !menu.items.isEmpty { menu.move(by: 1); return }
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.down, moveWithTextSystem: { super.moveDown(sender) }) else { return super.moveDown(sender) }
+    }
+
+    public override func moveLeft(_ sender: Any?) {
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.left, moveWithTextSystem: { super.moveLeft(sender) }) else { return super.moveLeft(sender) }
+    }
+
+    public override func moveRight(_ sender: Any?) {
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.right, moveWithTextSystem: { super.moveRight(sender) }) else { return super.moveRight(sender) }
+    }
+
+    public override func cancelOperation(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen { menu.dismiss(); return }
+        super.cancelOperation(sender)
+    }
+
+    // MARK: Copy, paste and drop
+
+    public override func paste(_ sender: Any?) {
+        guard let bridge else { return super.paste(sender) }
+        bridge.paste(from: .general)
+    }
+
+    /// Paste and Match Style (⌥⇧⌘V): plain text, keeping the structure rules.
+    public override func pasteAsPlainText(_ sender: Any?) {
+        guard let bridge else { return super.pasteAsPlainText(sender) }
+        bridge.paste(from: .general, plain: true)
+    }
+
+    public override func pasteAsRichText(_ sender: Any?) { paste(sender) }
 
     public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        // Rich paste (HTML → nodes) is Phase 3 work; plain text keeps the structure rules.
-        guard let bridge, let string = pboard.string(forType: .string) else { return super.readSelection(from: pboard, type: type) }
-        bridge.paste(string)
+        guard let bridge else { return super.readSelection(from: pboard, type: type) }
+        bridge.paste(from: pboard)
         return true
     }
 
-    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [.ilDocSlice, .fileURL, .html, .rtf, .string, .URL, .png, .tiff]
+    }
+
+    public override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let bridge else { return super.writeSelection(to: pboard, types: types) }
+        return bridge.writeSelection(to: pboard)
+    }
+
+    public override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.ilDocSlice, .html, .string] }
+
+    public override func copy(_ sender: Any?) {
+        guard let bridge else { return super.copy(sender) }
+        bridge.writeSelection(to: .general)
+    }
+
+    public override func cut(_ sender: Any?) {
+        guard let bridge, !bridge.document.isReadOnly, bridge.writeSelection(to: .general) else { return }
+        bridge.structuralReplace(selectedRange(), with: "")
+    }
+
+    // MARK: Dragging blocks
+
+    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + [Self.blockDragType, .ilDocSlice]
+    }
+
+    public override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        if session.draggingPasteboard.availableType(from: [Self.blockDragType]) != nil { return context == .withinApplication ? .move : [] }
+        // Dragging selected text inside the app copies it: the move half (deleting the source
+        // through the text system's offsets) would bypass the tree. Blocks move with the grip.
+        return context == .withinApplication ? .copy : super.draggingSession(session, sourceOperationMaskFor: context)
+    }
+
+    public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let operation = super.draggingUpdated(sender)
+        if sender.draggingPasteboard.availableType(from: [Self.blockDragType]) != nil {
+            return (sender.draggingSource as AnyObject?) === self ? .move : []
+        }
+        return operation
+    }
+
+    public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let value = sender.draggingPasteboard.string(forType: Self.blockDragType), let from = Int(value) {
+            guard (sender.draggingSource as AnyObject?) === self else { return false }
+            let point = convert(sender.draggingLocation, from: nil)
+            return handleBlockDrop(from: from, characterIndex: characterIndexForInsertion(at: point))
+        }
+        return super.performDragOperation(sender)
+    }
+
+    // MARK: The block grip follows the pointer
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.userInfo?["il.blockHandle"] != nil { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: ["il.blockHandle": true]))
+    }
+
+    public override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        updateBlockHandle(at: convert(event.locationInWindow, from: nil))
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        if !blockHandle.frame.insetBy(dx: -4, dy: -4).contains(point) { blockHandle.isHidden = true }
+    }
 
     // MARK: Undo (yrs UndoManager, local origin only)
 
@@ -140,8 +253,22 @@ public final class DocTextView: NSTextView {
         case "b": bridge.toggleMark(PMMark(.bold)); return true
         case "i": bridge.toggleMark(PMMark(.italic)); return true
         case "u": bridge.toggleMark(PMMark(.underline)); return true
+        case "k":
+            guard bridge.onRequestLink != nil else { return super.performKeyEquivalent(with: event) }
+            bridge.onRequestLink?()
+            return true
         default: return super.performKeyEquivalent(with: event)
         }
+    }
+
+    // MARK: Accessibility (markers aren't text: checkboxes as children, list items as rotors)
+
+    public override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + taskCheckboxElements()
+    }
+
+    public override func accessibilityCustomRotors() -> [NSAccessibilityCustomRotor] {
+        super.accessibilityCustomRotors() + listRotors()
     }
 
     // MARK: Task checkboxes
@@ -149,6 +276,10 @@ public final class DocTextView: NSTextView {
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let index = checkboxCharacterIndex(at: point), bridge?.toggleTask(atCharacterIndex: index) == true { return }
+        if event.clickCount == 1, let bridge, let handler = bridge.onCommentClicked {
+            let index = characterIndexForInsertion(at: point)
+            if let id = bridge.comment(atCharacterIndex: index) { handler(id) }
+        }
         super.mouseDown(with: event)
     }
 

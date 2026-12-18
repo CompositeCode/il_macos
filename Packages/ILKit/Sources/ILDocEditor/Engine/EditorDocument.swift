@@ -36,6 +36,9 @@ public final class EditorDocument {
     private struct WeakObserver { weak var value: EditorDocumentObserver? }
     private var observers: [WeakObserver] = []
     private var queuedRemote: [() throws -> Void] = []
+    /// While views refresh after a remote change or undo: the top-level blocks it touched (nil:
+    /// the root's children themselves changed, so re-read everything). Views re-read only these.
+    private(set) var lastChangedTopLevel: Set<Int>?
 
     public init(yrs: YrsDocument) {
         yrs.localOrigin = Self.localOrigin
@@ -105,8 +108,10 @@ public final class EditorDocument {
     private func runAll(_ body: () -> Data?) {
         let views = liveObservers
         views.forEach { $0.documentWillChange() }
-        let update = body()
+        var update: Data?
+        lastChangedTopLevel = yrs.trackingTopLevelChanges { update = body() }
         views.forEach { $0.documentDidChange(scope: nil, origin: nil) }
+        lastChangedTopLevel = nil
         commit(update)
     }
 
@@ -124,9 +129,11 @@ public final class EditorDocument {
         views.forEach { $0.documentWillChange() }
         defer {
             views.forEach { $0.documentDidChange(scope: nil, origin: nil) }
+            lastChangedTopLevel = nil
             onChange?()
         }
-        try change()
+        lastChangedTopLevel = nil
+        lastChangedTopLevel = try yrs.trackingTopLevelChanges { try change() }
     }
 
     /// Runs remote changes that waited for a composition to end.

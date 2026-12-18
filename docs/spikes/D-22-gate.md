@@ -13,6 +13,8 @@
 
 Date: 2026-12-17. Time spent: about one day. Branch: `d22-gate-textkit-yjs` (worktree `agent-abe1cd0e464ac8ce8`). Nothing in `ILDocumentsFeature` was changed.
 
+**Update 2026-12-18:** the owner decided D-22 (Yjs editing in 1.0). The document window now uses `ILDocEditor`, and most of the editor work in section 6 is built. Section 9 lists what was built, the tests, and what remains (about 10 engineer-weeks, down from 15). Sections 1–8 are the gate report as written.
+
 ---
 
 ## 1. What was built
@@ -190,3 +192,60 @@ Conditions, in the first two weeks of the Phase 3 editor work:
 4. **`doc` rate class.** Typing posts at most 4 updates per second per open document. What are the `doc` rate-class limits, and is 250 ms batching right?
 5. **Schema changes.** Any `schema_version` change makes every installed Mac app read-only for that document. Will additive changes (a new optional attribute) bump the version? A compatibility policy, or a list of tolerated additions, would avoid needless read-only documents.
 6. **Concurrent `code` + another mark** (S-1 finding 1) is still open. It happens between web clients too.
+7. **`ilEmbed.label`** (added 2026-12-18). The Mac sets `label` to the item's title when an embed comes from a slash command, and leaves it out when a pasted link is embedded (the card loads the title live). Does the website need `label`, and does it ever refresh it when the item is renamed?
+8. **Embeds on the clipboard** (added 2026-12-18). The Mac copies an embed as `<div data-type="il-embed" data-url="…" data-label="…">` and reads it back. What HTML does the website's editor write for `ilEmbed` on copy (its `renderHTML`/`parseHTML`), so embeds survive copy and paste between the website and the Mac in both directions?
+9. **Live embed cards** (added 2026-12-18). Cards are loaded once when shown (message, list or document metadata). Is there a realtime channel a document viewer may subscribe to for changes to the embedded items (for example `message/{id}` or `list/{id}` events without being a member), or should cards refresh on open and on focus only?
+
+## 9. Phase 3 editor work (2026-12-18)
+
+The owner decided D-22 on 2026-12-18. This pass switched the document window to the Yjs editor and built most of section 6. Branch: `worktree-agent-ae898d58d7f7a6198`.
+
+### 9.1 The document window
+
+`DocumentWindow` picks its editor through a `DocumentEditingBackend` protocol (`ILDocumentsFeature/EditingBackend.swift`):
+
+- **`LiveEditingBackend`** (Yjs, `CollaborativeDocumentEditor`) when the build has `CYrs` and `DocumentEditingMode.choose` sees a matching `schema_version` (spec 7.3 step 5).
+- **`MarkdownEditingBackend`** (the D-2 editor with the live-edit guard) when the build has no yrs library, and **read-only** with "This document uses newer formatting…" on a schema mismatch (no Markdown writes).
+
+Header, save status (Saving… / Saved / Not saved with Retry / Read only), comments, versions, share, publish, export, print, Send to…, writing mode and the formatting toolbar work against either. In the Yjs editor the side pane shows the Markdown source instead of a preview, the toolbar shows the active formatting, ⌘K opens a link sheet, open comments' quotes are highlighted (a click focuses the thread), and a version restore arrives as a live `doc.update` (the mock now sends the real update). A **Format** menu (spec 4.3 shortcuts, plus Move Block Up/Down) drives the focused document. `ILDocumentsFeature` depends on `ILDocEditor` only when the xcframework exists (same pattern as `ILDocModel`); a clone without Rust still builds and opens the Markdown editor.
+
+Shell hooks (small and separate): `ILAppShell/DocumentCommands.swift` re-exports the Format menu, and `App/InterlinedListApp.swift` adds it to `.commands`. Embedded documents and lists open through SwiftUI `openWindow` (the app's existing `document`/`list` window groups); anything else opens on the website. No sidebar code changed.
+
+### 9.2 Editor features built
+
+| Feature | Where | Notes |
+|---|---|---|
+| Links | `Model/FormattingCommands.swift`, `DocumentModelBridge+Formatting.swift` | Set on a selection, edit or remove the link around the caret, insert a URL as a link. Tiptap's link attributes (`target`, `rel`, null `class`/`title`) so the website sees identical marks. |
+| Toolbar / Format menu | `DocumentModelBridge+Formatting.swift` | Every `MarkdownAction` as a tree command, with active state (`isActive`); quote toggle (wraps the list around an item), code block toggle, rule, table, image. |
+| Markdown shortcuts | `Model/InputRules.swift`, `DocumentModelBridge+InputRules.swift` | `#`–`######`, `-`/`*`/`+`, `1.` (start kept), `[ ]`/`[x]`, `>`, ```` ```lang ```` (also on Return), `---`; inline `**`, `__`, `*`, `_`, `` ` ``, `~~`. Not in a list item's first paragraph or code blocks, as on the website. Backspace right after a shortcut undoes it and leaves the typed text. |
+| Rich and plain paste, copy | `Paste/HTMLImporter.swift`, `AttributedImporter.swift`, `HTMLSerializer.swift`, `Model/InsertFragment.swift`, `DocumentModelBridge+Paste.swift` | Order: the editor's own slice (ProseMirror JSON) → HTML (Tiptap, GitHub task lists, Google Docs and Word inline CSS, tables, code with language) → RTF (`NSTextList` lists, traits, links, monospaced code) → plain text. Paste and Match Style keeps the structure rules. Pasted blocks split the paragraph around them; lists pasted into a list become items. Copy writes slice, HTML and plain text. |
+| Live embed cards | `Embeds/EmbedProvider.swift`, `EmbedCardView.swift` | `EmbedProvider` protocol; `SessionEmbedProvider` loads cards through `session.messages`, `session.lists`, `session.documents` and opens through the window's route callback. Click opens; the context menu opens, moves or removes; dragging a card moves its block. |
+| Paste a link | `DocumentModelBridge+Paste.swift` | A lone InterlinedList message/list/document URL pops up **Embed** (highlighted, Return), **Insert Content** (message text, the document's HTML export, or the list's title and description) or **Keep Link**. |
+| Slash commands | `Embeds/SlashMenu.swift` | `/message`, `/list`, `/doc`, `/embed` at the start of a paragraph: a popover lists commands, then the person's items (debounced search) or the pasted link; arrows, Return, Tab and Escape drive it; the paragraph becomes an `ilEmbed` with the title as `label`. |
+| Arrow keys and tables | `Table/TableNavigation.swift` | Up/Down/Left/Right enter a table from the neighbouring line, move between cells at their edges (wrapped lines move inside the cell first), and leave the table (adding a paragraph after a last-block table). |
+| Moving blocks | `Bridge/BlockHandle.swift`, `DocTextView` | A grip in the left margin beside the hovered top-level block drags it; the drop lands before or after the block under the pointer. Move Block Up/Down (⌃⌘↑/↓) moves the list item or top-level block at the caret. Dragging selected text inside the app copies (moving it through the text system's offsets would bypass the tree). |
+| Images | `Embeds/ImageAttachment.swift` | Insert after upload (`purpose: "document"`) with the alt prompt; pasted or dropped image files and image data go through the same prompt. Images load through a cached loader, scale to the line (≤ 480 pt tall), and the context menu edits the alt text. |
+| Writing Tools | `DocumentModelBridge+WritingTools.swift` | `writingToolsBehavior = .complete`, plain-text results. A replacement with the same number of lines as it replaces is diffed line by line, so block types, list items and the marks outside the rewritten words survive (also Find & Replace and multi-paragraph autocorrection). Collaborators' changes wait while Writing Tools is active, like a composition. |
+| VoiceOver | `Bridge/Accessibility.swift` | Task checkboxes are accessibility checkboxes (value, press toggles). **List Items** and **Tasks** rotors announce "Bullet, level 2: …", "3. …", "Done task: …". |
+| Scoped remote updates | `ILDocModel/TopLevelChanges.swift`, `EditorDocument`, bridge | A deep observer collects `observe_deep` event paths while an update or undo applies; the main editor re-reads only the touched top-level blocks, and cell editors of untouched tables don't refresh. A change to the root's own children still re-reads everything. |
+| Send to… bubble | `Bridge/SelectionBubble.swift` | A small **Send to…** button over a selection opens Send to… with the selection's Markdown; also on the toolbar and in More. |
+
+### 9.3 Tests
+
+`swift test`, debug, Apple silicon: every suite passes (ILCoreTests 95 (was 92), ILDocModelTests 30, **ILDocEditorTests 97** (was 56), ILGridTests 27, ILListsFeatureTests 41). New ILDocEditor suites: `FormattingTests` (toolbar actions and state, links, images, block moves, selection text, comment highlights, a version restore reaching an open editor through the mock), `InputRuleTests` (including Tiptap's exit from a code block on a third Return, now built), `PasteAndEmbedTests` (HTML from the web and office apps, Google Docs' bold wrapper, own HTML round trip, RTF, fragment insertion, list-into-list, pasteboard copy/paste, paste-a-link's three choices, embed cards, `SessionEmbedProvider` against the mock), `SlashAndNavigationTests` (slash menu, table arrows, block drops), `ScopedRefreshTests`, `WritingToolsAndAccessibilityTests`, `ImageAndBubbleTests`. ILCoreTests gained `DocumentEditingModeTests` (mode choice, read-only Markdown never writes, link input). The two-editor view-level fuzz still checks after every step that each editor's tree equals Yjs and its buffer equals a fresh render, now with scoped refreshes (also run with 2 × 8 seeds × 600 steps: all converge). UI tests (`UITests/DocumentsUITests.swift`) cover the Yjs editor's toolbar state, Markdown shortcuts with a slash embed, the link sheet and the Send to… bubble; they compile but haven't run (Automation Mode is off on the development Mac). The JS replay (`run-d22-replay.sh`, Node 25) passes every check. Its Mac session now also covers Markdown shortcuts (heading, ordered list from 3, code fence with a language), an inline bold shortcut, a link, rich paste of HTML with a task list, a slash embed, a block move, an inline image, a quote toggle and a two-line Writing Tools–style rewrite: 205 updates replay to the Mac's tree in order and out of order, pass the web schema and load in the web editor unchanged.
+
+Performance (release, 2 MB document, `EditorPerformanceTests`): open 0.39 s, keystroke 1.2–1.3 ms, Return 6.2 ms, Backspace join 6.0 ms, **remote update 9.8 ms (was 38 ms)** for seven keystroke updates in one block, undo 36 ms. The undo measured reverts a Backspace join, which changes the root's children, so it still re-reads everything; undoing typing is scoped like a remote update.
+
+### 9.4 What remains
+
+| Work | Engineer-weeks |
+|---|---|
+| The D-22 conditions: manual input-method pass (Kotoeri, Pinyin, 2-Set Korean, accents, dictation, Writing Tools on real text), the 10-minute website co-edit over real AppSync (#546), the core team's answer on table padding (question 1), and the fixes they bring | 1.5 |
+| Tables to production: lazy cell editors, cell selection, copy and delete across cells, find in cells, `colspan`/`rowspan`/`colwidth`, remote carets in cells | 2.5 |
+| Sync to production: persistent Outbox (unsent updates survive quit), yffi fork (`ymerge_updates`, `catch_unwind`), release-asset xcframework in CI | 1.5 |
+| Bridge hardening: off-main initial render, cached branch pointers; arrow keys around inline leaves; code-block language picker; ordered-list start editing | 1 |
+| Drag and drop from elsewhere (spec 12 "Other ways in"): messages, rows and lists dropped onto a document; nested block moves (list items by grip) with a drop indicator | 1 |
+| Embeds and images polish: live card refresh (question 9), image resize and `width`/`height`, upload placeholder while uploading, print from the TextKit view | 0.5 |
+| Accessibility pass with VoiceOver users and Accessibility Inspector; rich Writing Tools results (lists, tables) | 0.5 |
+| JS interop and fuzz in CI, running the UI tests (Automation Mode), bug fixing | 1.5 |
+| **Total remaining** | **about 10 weeks (8–12)** |

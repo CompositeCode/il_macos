@@ -19,6 +19,14 @@ public enum EditorCommands {
         guard let parent = root[path: parentPath] else { return nil }
 
         if block.type == "codeBlock" {
+            // Tiptap's `exitOnTripleEnter`: Return at the end after two empty lines leaves the block.
+            let text = block.textContent
+            if pos.offset == block.inlineLength, text.hasSuffix("\n\n") {
+                let kept = String(text.dropLast(2))
+                root.update(at: pos.block) { $0.content = kept.isEmpty ? nil : [.text(kept)] }
+                root.insert([PMNode(type: "paragraph")], at: parentPath + [index + 1])
+                return TextPosition(block: parentPath + [index + 1], offset: 0)
+            }
             return insertInline(&root, [.text("\n")], at: pos)
         }
         if parent.isListItem, index == 0 {

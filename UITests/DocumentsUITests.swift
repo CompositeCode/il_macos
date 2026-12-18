@@ -40,7 +40,24 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertTrue(app.element("doc-row-Shopping list").waitForExistence(timeout: 10))
     }
 
-    func testFormattingToolbarRendersInPreview() {
+    /// The Markdown source pane of the Yjs editor (spec 7.3 Show Markdown source).
+    private func markdownSource(_ app: XCUIApplication) -> String {
+        if !app.element("doc-markdown-source").exists { app.element("doc-toggle-preview").click() }
+        let source = app.element("doc-markdown-source")
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        return source.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n") + (source.value as? String ?? "")
+    }
+
+    private func waitForSource(_ app: XCUIApplication, contains text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if markdownSource(app).contains(text) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTFail("Markdown source should contain \(text)", file: file, line: line)
+    }
+
+    func testFormattingToolbarAppliesToTheLiveEditor() {
         let app = openDocuments()
         openDocument(app, "Engine design")
         let editor = app.element("doc-editor")
@@ -49,10 +66,58 @@ final class DocumentsUITests: XCTestCase {
         editor.typeText("\nimportant")
         editor.typeKey(.leftArrow, modifierFlags: [.shift, .option])
         app.element("format-bold").click()
-        XCTAssertTrue((editor.value as? String ?? "").contains("**important**"))
+        XCTAssertEqual(app.element("format-bold").value as? String, "On", "the toolbar shows the active mark")
         app.element("format-bulletList").click()
-        XCTAssertTrue((editor.value as? String ?? "").contains("- **important**"))
-        XCTAssertTrue(app.element("doc-preview").exists)
+        waitForSource(app, contains: "- **important**")
+    }
+
+    func testMarkdownShortcutsAndSlashEmbed() {
+        let app = openDocuments()
+        openDocument(app, "Engine design")
+        let editor = app.element("doc-editor")
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeText("\n## Parts\n- the mill\n\n[ ] build it\n\n/doc welcome")
+        XCTAssertTrue(app.element("slash-menu").waitForExistence(timeout: 5))
+        editor.typeKey(.return, modifierFlags: [])
+        waitForSource(app, contains: "## Parts")
+        waitForSource(app, contains: "- the mill")
+        waitForSource(app, contains: "- [ ] build it")
+        waitForSource(app, contains: "\"il-embed\")")
+    }
+
+    func testLinkSheetAddsAndRemovesALink() {
+        let app = openDocuments()
+        openDocument(app, "Engine design")
+        let editor = app.element("doc-editor")
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeText("\nhelp")
+        editor.typeKey(.leftArrow, modifierFlags: [.shift, .option])
+        editor.typeKey("k", modifierFlags: .command)
+        let url = app.textFields["link-url"]
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        url.typeText("interlinedlist.com/help\r")
+        waitForSource(app, contains: "[help](https://interlinedlist.com/help)")
+        editor.click()
+        editor.typeKey(.leftArrow, modifierFlags: [])
+        editor.typeKey("k", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["link-remove"].waitForExistence(timeout: 5))
+        app.buttons["link-remove"].click()
+        waitForSource(app, contains: "\nhelp")
+    }
+
+    func testSendSelectionBubble() {
+        let app = openDocuments()
+        openDocument(app, "Engine design")
+        let editor = app.element("doc-editor")
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeKey(.leftArrow, modifierFlags: [.shift, .option])
+        let bubble = app.buttons["doc-send-selection-bubble"]
+        XCTAssertTrue(bubble.waitForExistence(timeout: 5))
+        bubble.click()
+        XCTAssertTrue(app.element("send-to-sheet").waitForExistence(timeout: 5))
     }
 
     func testCommentOnSelectionAndResolve() {

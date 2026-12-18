@@ -16,6 +16,9 @@ public final class CollaborativeDocumentEditor {
     public private(set) var remoteCursors: [RemoteCursor] = []
     public private(set) var error: ILError?
 
+    /// After every change, local or remote (the host refreshes its Markdown preview, debounced).
+    @ObservationIgnored public var onDocumentChange: (() -> Void)?
+
     @ObservationIgnored private let publisher: DocumentAwareness.Publisher
     @ObservationIgnored private let userName: String
     @ObservationIgnored private let color: String
@@ -59,7 +62,10 @@ public final class CollaborativeDocumentEditor {
                 awareness.setCursor(anchorJSON: a, headJSON: h)
             }
             // After the edit cycle (the buffer is updated after the model), coalesced.
-            document.onChange = { [weak self] in self?.scheduleCursorRefresh() }
+            document.onChange = { [weak self] in
+                self?.scheduleCursorRefresh()
+                self?.onDocumentChange?()
+            }
             self.bridge = bridge
             self.awareness = awareness
             awareness.start()
@@ -100,6 +106,7 @@ public struct CollaborativeDocumentView: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
+        bridge.textView.frame = NSRect(origin: .zero, size: scroll.contentSize)
         scroll.documentView = bridge.textView
         bridge.textView.minSize = NSSize(width: 0, height: 0)
         bridge.textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)

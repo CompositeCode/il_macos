@@ -10,6 +10,10 @@ struct CommentsPane: View {
     let markdown: String
     let selection: String
     let addRequest: Int
+    /// A thread to scroll to and emphasise (a click on its highlight in the editor).
+    var focused: String? = nil
+    /// Every load, so the editor can highlight the open comments' quotes.
+    var onComments: ([DocCommentItem]) -> Void = { _ in }
 
     @State private var comments: [DocCommentItem] = []
     @State private var showResolved = false
@@ -36,6 +40,7 @@ struct CommentsPane: View {
             }
             if let error = action.error { ErrorBanner(error) }
             if document?.canComment == true { composer }
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(threads) { thread in
@@ -55,6 +60,10 @@ struct CommentsPane: View {
                         }
                         .padding(8)
                         .background(.quaternary.opacity(thread.isResolved ? 0.2 : 0.45), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay {
+                            if focused == thread.id { RoundedRectangle(cornerRadius: 8).stroke(.tint, lineWidth: 2) }
+                        }
+                        .id(thread.id)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("comment-thread")
                     }
@@ -62,6 +71,8 @@ struct CommentsPane: View {
                         Text(showResolved ? "No comments yet." : "No open comments.").foregroundStyle(.secondary)
                     }
                 }
+            }
+            .onChange(of: focused) { if let focused { withAnimation { proxy.scrollTo(focused, anchor: .center) } } }
             }
         }
         .padding(10)
@@ -146,7 +157,10 @@ struct CommentsPane: View {
     }
 
     private func reload() async {
-        await action.run { comments = try await session.documents.comments(documentID, includeResolved: showResolved) }
+        await action.run {
+            comments = try await session.documents.comments(documentID, includeResolved: showResolved)
+            onComments(comments)
+        }
     }
 
     private func add() async {

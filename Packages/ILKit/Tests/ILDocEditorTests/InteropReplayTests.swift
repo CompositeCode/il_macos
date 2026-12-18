@@ -94,6 +94,39 @@ struct InteropReplayTests {
         newCell.textView.insertText("new cell", replacementRange: none)
         take()
 
+        // Phase 3 editor features: Markdown shortcuts, a link, rich paste, a slash embed, a block
+        // move, an image, a quote toggle and a Writing Tools-style rewrite of two lines.
+        let end = e.tree.children.count - 1
+        e.caret([end], e.tree.children[end].inlineLength)
+        e.enter()
+        for key in ["#", "#", " "] { e.type(key) }
+        e.type("Shortcuts")
+        e.enter()
+        for key in ["3", ".", " "] { e.type(key) }
+        e.type("third")
+        e.enter(); e.enter()
+        for key in "```swift ".map(String.init) { e.type(key) }
+        e.type("let y = 2")
+        e.enter(); e.enter(); e.enter()
+        for key in "a **strong** word".map(String.init) { e.type(key) }
+        let word = try find(e, "a strong word")
+        e.select(from: (word, 9), to: (word, 13))
+        e.bridge.setLink("https://interlinedlist.com/help")
+        e.caret(word, 13)
+        e.bridge.pasteBlocks(HTMLImporter.blocks(fromHTML: "<h3>Pasted</h3><ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><p>done</p></li></ul><p><em>tail</em></p>"))
+        e.bridge.embeds = FakeEmbeds()
+        e.enter()
+        e.bridge.replaceParagraphWithEmbed(at: try #require(e.caretPosition).block, url: "https://interlinedlist.com/lists/l_9", label: "A list")
+        e.bridge.moveTopBlock(from: e.tree.children.count - 1, to: 0)
+        e.caret(try find(e, "Shortcuts"), 0)
+        e.bridge.insertImage(src: "https://cdn.interlinedlist.com/b.png", alt: "Chart")
+        e.bridge.toggleBlockquote()
+        let shortcuts = try find(e, "Shortcuts"), third = try find(e, "third")
+        let from = try #require(e.bridge.offset(for: TextPosition(block: shortcuts, offset: 0)))
+        let to = try #require(e.bridge.offset(for: TextPosition(block: third, offset: 5)))
+        e.view.insertText("\u{FFFC}Shortcut keys\nthird item", replacementRange: NSRange(location: from, length: to - from))
+        take()
+
         // Undo the last step, then random editing through the view.
         e.bridge.undo()
         var rng = SplitMix(seed: 2026)

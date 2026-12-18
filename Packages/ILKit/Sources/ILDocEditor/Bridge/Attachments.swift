@@ -57,42 +57,6 @@ final class ViewAttachmentProvider: NSTextAttachmentViewProvider {
     }
 }
 
-/// `ilEmbed {url, label}`: a card (the app's link router loads live content in Phase 3).
-final class EmbedAttachment: ViewAttachment {
-    override func makeView() -> NSView {
-        let url = node.attrs?["url"]?.stringValue ?? ""
-        let label = node.attrs?["label"]?.stringValue ?? url
-        let box = NSBox()
-        box.boxType = .custom
-        box.cornerRadius = 8
-        box.borderColor = .separatorColor
-        box.fillColor = .controlBackgroundColor
-        let title = NSTextField(labelWithString: label)
-        title.font = .boldSystemFont(ofSize: 13)
-        let detail = NSTextField(labelWithString: url)
-        detail.textColor = .secondaryLabelColor
-        detail.lineBreakMode = .byTruncatingMiddle
-        let icon = NSImageView(image: NSImage(systemSymbolName: Self.symbol(for: url), accessibilityDescription: nil) ?? NSImage())
-        let text = NSStackView(views: [title, detail])
-        text.orientation = .vertical
-        text.alignment = .leading
-        text.spacing = 2
-        let row = NSStackView(views: [icon, text])
-        row.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
-        box.contentView = row
-        box.setAccessibilityLabel("Embedded \(label)")
-        return box
-    }
-
-    override func size(forWidth width: CGFloat) -> CGSize { CGSize(width: min(width, 520), height: 54) }
-
-    static func symbol(for url: String) -> String {
-        if url.contains("/lists/") { return "list.bullet.rectangle" }
-        if url.contains("/docs/") || url.contains("/d_") { return "doc.text" }
-        return "text.bubble"
-    }
-}
-
 final class RuleAttachment: ViewAttachment {
     override func makeView() -> NSView {
         let box = NSBox()
@@ -100,18 +64,6 @@ final class RuleAttachment: ViewAttachment {
         return box
     }
     override func size(forWidth width: CGFloat) -> CGSize { CGSize(width: width, height: 12) }
-}
-
-/// Inline `image {src, alt}`: a placeholder with the alt text (loading happens in Phase 3).
-final class ImageAttachment: ViewAttachment {
-    override func makeView() -> NSView {
-        let alt = node.attrs?["alt"]?.stringValue ?? ""
-        let view = NSImageView(image: NSImage(systemSymbolName: "photo", accessibilityDescription: alt) ?? NSImage())
-        view.toolTip = alt
-        view.setAccessibilityLabel(alt.isEmpty ? "Image" : alt)
-        return view
-    }
-    override func size(forWidth width: CGFloat) -> CGSize { CGSize(width: 20, height: 16) }
 }
 
 /// Owns the attachments of one bridge, and knows which table attachment sits on which line.
@@ -122,9 +74,15 @@ final class AttachmentStore: AttachmentFactory {
 
     func attachment(for node: PMNode, path: [Int]) -> NSTextAttachment {
         switch node.type {
-        case "ilEmbed": return EmbedAttachment(node: node)
+        case "ilEmbed":
+            let embed = EmbedAttachment(node: node)
+            embed.host = bridge
+            return embed
         case "horizontalRule": return RuleAttachment(node: node)
-        case "image": return ImageAttachment(node: node)
+        case "image":
+            let image = ImageAttachment(node: node)
+            image.host = bridge
+            return image
         case "table":
             let table = TableAttachment(node: node)
             table.host = bridge

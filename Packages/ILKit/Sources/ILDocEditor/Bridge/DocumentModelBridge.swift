@@ -39,10 +39,37 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     private var pendingRestyle: (range: NSRange, marks: [PMMark])?
     private var composition: (block: Int, line: Int)?
     private var savedSelection: (anchor: String, head: String, fallback: NSRange)?
+    /// The Markdown shortcut just applied (Backspace right after it restores the typed text).
+    var lastInputRule: (caret: Int, typed: String, before: TextPosition)?
+    var suppressInputRules = false
     /// Marks toggled with no selection (ProseMirror `storedMarks`), used by the next typing.
     public var storedMarks: [PMMark]?
     /// Selection changes as relative positions, for awareness.
     public var onSelectionChange: ((_ anchor: TextPosition?, _ head: TextPosition?) -> Void)?
+    /// Loads, searches and opens embeds (live cards, slash commands, paste a link).
+    public var embeds: EmbedProvider?
+    /// Loads `image` nodes (default: a shared URLSession loader).
+    public var imageLoader: DocumentImageLoader?
+    /// Pasted or dropped image data (file name, content type): the host asks for alt text,
+    /// uploads it with `purpose: "document"` and calls `insertImage`. Nil: images aren't pasted.
+    public var onImagePaste: ((Data, String, String) -> Void)?
+    /// `/message`, `/list`, `/doc`, `/embed` at the start of a line.
+    public lazy var slashMenu = SlashMenu(bridge: self)
+    /// Decides what a pasted InterlinedList link becomes (default: a menu at the caret).
+    public var linkPasteChooser: ((DocumentModelBridge, String) -> LinkPasteChoice)?
+    /// The host's selection hook (toolbar state, comment quotes, Send selection…).
+    public var onSelectionChanged: (() -> Void)?
+    /// The Send to… bubble over a selection; nil hides it.
+    public var onSendSelection: (() -> Void)?
+    /// ⌘K or the toolbar's link button: the host asks for a URL and calls `setLink`.
+    public var onRequestLink: (() -> Void)?
+    /// A click on a highlighted comment quote: the host focuses its thread.
+    public var onCommentClicked: ((String) -> Void)?
+    /// Comment quotes to highlight (`setCommentQuotes`) and what they resolved to.
+    var commentQuotes: [(id: String, quote: String)] = []
+    var commentRanges: [(id: String, range: NSRange)] = []
+    /// Collaborators' selections (drawn with the comment highlights as rendering attributes).
+    var remoteSelections: [(range: NSRange, color: NSColor)] = []
     let attachments: AttachmentStore
     /// Set on cell editors: which table cell this bridge edits.
     var cell: CellContext?
@@ -172,8 +199,27 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         apply(newRoot)
     }
 
-    private func refreshAll() {
+    /// Re-reads the given top-level blocks (the main editor after a scoped remote change).
+    private func refreshTopBlocks(_ indexes: Set<Int>) {
+        guard !indexes.isEmpty else { return }
+        var newRoot = root
+        for i in indexes.sorted() {
+            guard i < root.children.count, let node = try? document.yrs.node(at: [i]) else {
+                refreshAll()
+                return
+            }
+            newRoot.update(at: [i]) { $0 = node }
+        }
+        apply(newRoot)
+    }
+
+    /// How many times the whole scope was re-read from Yjs (diagnostics: remote updates should
+    /// usually re-read only the blocks they touched).
+    public private(set) var fullRereads = 0
+
+    func refreshAll() {
         guard let scope else { return }
+        fullRereads += 1
         do { apply(try document.yrs.node(at: scope)) } catch {
             logger.error("Refresh failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -189,7 +235,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     }
 
     /// Index of a line in the whole scope's line list (structural commands only: O(blocks)).
-    private func flatIndex(_ ref: LineRef) -> Int {
+    func flatIndex(_ ref: LineRef) -> Int {
         blocks[..<ref.block].reduce(0) { $0 + $1.lines.count } + ref.line
     }
 
@@ -229,12 +275,12 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         return blocks[b].location + line.offset + min(max(position.offset, 0), line.length)
     }
 
-    private func linePoint(at offset: Int) -> LinePoint? {
+    func linePoint(at offset: Int) -> LinePoint? {
         guard let ref = lineRef(at: offset) else { return nil }
         return LinePoint(line: flatIndex(ref), offset: min(offset - ref.start, ref.info.length))
     }
 
-    private var flatLines: (paths: [[Int]], isTextblock: [Bool]) {
+    var flatLines: (paths: [[Int]], isTextblock: [Bool]) {
         var paths: [[Int]] = [], kinds: [Bool] = []
         for (b, block) in blocks.enumerated() {
             for line in block.lines {
@@ -260,7 +306,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     }
 
     /// Typing attributes follow the caret, so even marked text looks right before it commits.
-    private func updateTypingAttributes() {
+    func updateTypingAttributes() {
         let range = selectedRange
         guard let pos = position(at: range.location), let block = root[path: pos.block],
               let lineEnd = offset(for: TextPosition(block: pos.block, offset: block.inlineLength)),
@@ -281,7 +327,8 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     // MARK: EditorDocumentObserver
 
-    public var isComposing: Bool { textView.hasMarkedText() }
+    /// An input method's composition, or Writing Tools at work: remote changes wait for either.
+    public var isComposing: Bool { textView.hasMarkedText() || textView.isWritingToolsActive }
 
     func documentWillChange() {
         let range = selectedRange
@@ -302,10 +349,18 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         guard let scope else { return }
         if let changed, changed.count > scope.count, Array(changed.prefix(scope.count)) == scope {
             refreshTopBlock(changed[scope.count])
+        } else if changed == nil, let touched = document.lastChangedTopLevel {
+            // A remote update or undo: re-read only the top-level blocks it touched.
+            if scope.isEmpty {
+                refreshTopBlocks(touched)
+            } else if let top = scope.first, touched.contains(top) {
+                refreshAll()
+            }
         } else {
             refreshAll()
         }
         restoreSelection()
+        afterChange()
     }
 
     private func restoreSelection() {
@@ -335,7 +390,9 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         if textView.isSettingMarkedText || textView.hasMarkedText() {
             return compositionChange(in: range, replacement: replacement)
         }
+        lastInputRule = nil
         if let ref = inlineTarget(range, replacement) {
+            if range.length == 0, applyInputRule(ref, at: range.location, typed: replacement) { return false }
             return inlineEdit(ref, range: range, replacement: replacement)
         }
         structuralReplace(range, with: replacement)
@@ -393,6 +450,13 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
             restyle(pending.range, marks: pending.marks)
         }
         updateTypingAttributes()
+        afterChange()
+    }
+
+    /// After any change to this view's buffer (typing, commands, remote updates, undo).
+    func afterChange() {
+        if !commentQuotes.isEmpty { refreshCommentHighlights() }
+        if embeds != nil { slashMenu.update() }
     }
 
     private func restyle(_ range: NSRange, marks: [PMMark]) {
@@ -478,12 +542,14 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         apply(newRoot)
         setCaret(caret)
         document.didChangeLocally(scope: scope, origin: self)
+        afterChange()
         return true
     }
 
     /// Replaces a buffer range that isn't a simple in-line edit (crosses lines, contains
     /// newlines, or touches a leaf): delete the span, then insert the text line by line.
     func structuralReplace(_ range: NSRange, with text: String) {
+        if !text.isEmpty, lineWiseReplace(range, with: text) { return }
         guard let from = linePoint(at: range.location), let to = linePoint(at: NSMaxRange(range)) else { return }
         let (paths, kinds) = flatLines
         let marks = position(at: range.location).map { typingMarks(at: $0, replacing: range.length) } ?? []
@@ -502,7 +568,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         }
     }
 
-    private var caretPosition: TextPosition? {
+    var caretPosition: TextPosition? {
         let range = selectedRange
         guard range.length == 0 else { return nil }
         return position(at: range.location)
@@ -522,6 +588,11 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
             return
         }
         guard let pos = caretPosition else { return }
+        if let block = root[path: pos.block], pos.offset == block.inlineLength, isRuleContext(pos.block),
+           let rule = InputRules.codeFenceOnReturn(LineRenderer.plainText(block), blockType: block.type) {
+            run { EditorCommands.applyBlockRule(&$0, rule, at: pos) }
+            return
+        }
         run { EditorCommands.splitBlock(&$0, at: pos) }
     }
 
@@ -576,7 +647,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     /// Paste and drops of plain text.
     public func paste(_ text: String) {
-        structuralReplace(selectedRange, with: text)
+        pasteText(text)
     }
 
     // MARK: Formatting commands (toolbar, Format menu)
@@ -627,13 +698,13 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         textView.setSelectedRange(range)
     }
 
-    private func nextTextPosition(after offset: Int) -> TextPosition? {
+    func nextTextPosition(after offset: Int) -> TextPosition? {
         var o = offset
         while o < storage.length { if let p = position(at: o) { return p }; o += 1 }
         return nil
     }
 
-    private func previousTextPosition(before offset: Int) -> TextPosition? {
+    func previousTextPosition(before offset: Int) -> TextPosition? {
         var o = offset
         while o >= 0 { if let p = position(at: o) { return p }; o -= 1 }
         return nil
@@ -731,5 +802,8 @@ extension DocumentModelBridge: NSTextViewDelegate {
         updateTypingAttributes()
         let range = selectedRange
         onSelectionChange?(position(at: range.location), position(at: NSMaxRange(range)))
+        if embeds != nil { slashMenu.update() }
+        if onSendSelection != nil { updateSelectionBubble() }
+        onSelectionChanged?()
     }
 }
