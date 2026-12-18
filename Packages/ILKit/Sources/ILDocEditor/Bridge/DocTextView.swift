@@ -1,0 +1,167 @@
+import AppKit
+import ILDocModel
+
+/// The editor's `NSTextView` (TextKit 2). Every way text changes — typing, deletion, paste, drop,
+/// autocorrection, dictation, Writing Tools, input methods — passes through `shouldChangeText`,
+/// which hands it to the bridge. Keys with block semantics (Return, Backspace at a line start,
+/// Tab) and undo go to the bridge directly.
+@MainActor
+public final class DocTextView: NSTextView {
+    weak var bridge: DocumentModelBridge?
+    /// True while `setMarkedText` runs (the first marked-text change arrives before
+    /// `hasMarkedText()` turns true).
+    private(set) var isSettingMarkedText = false
+
+    static func make() -> DocTextView {
+        let view = DocTextView(usingTextLayoutManager: true)
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 480)
+        view.isRichText = true
+        view.allowsUndo = false // yrs UndoManager: undo reverts only your own changes
+        view.importsGraphics = false
+        view.usesFindBar = true
+        view.isIncrementalSearchingEnabled = true
+        view.isContinuousSpellCheckingEnabled = true
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.textContainerInset = NSSize(width: 24, height: 20)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.drawsBackground = true
+        view.backgroundColor = .textBackgroundColor
+        view.setAccessibilityLabel("Document")
+        return view
+    }
+
+    // MARK: The single entry point for buffer changes
+
+    public override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        guard super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else { return false }
+        return bridge?.shouldChange(in: affectedCharRange, replacement: replacementString) ?? true
+    }
+
+    public override func didChangeText() {
+        super.didChangeText()
+        bridge?.didChangeText()
+    }
+
+    // MARK: Input methods
+
+    public override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        // A selection across lines is deleted (structurally) before composing starts.
+        if !hasMarkedText(), let bridge, self.selectedRange().length > 0,
+           bridge.lineRef(at: self.selectedRange().location)?.start != bridge.lineRef(at: NSMaxRange(self.selectedRange()))?.start {
+            bridge.structuralReplace(self.selectedRange(), with: "")
+        }
+        isSettingMarkedText = true
+        defer { isSettingMarkedText = false }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        if !hasMarkedText() { bridge?.compositionEnded() }
+    }
+
+    public override func unmarkText() {
+        super.unmarkText()
+        bridge?.compositionEnded()
+    }
+
+    public override func insertText(_ string: Any, replacementRange: NSRange) {
+        let wasComposing = hasMarkedText()
+        if wasComposing { isSettingMarkedText = true }
+        super.insertText(string, replacementRange: replacementRange)
+        isSettingMarkedText = false
+        if wasComposing { bridge?.compositionEnded() }
+    }
+
+    // MARK: Keys with block semantics
+
+    public override func insertNewline(_ sender: Any?) {
+        guard let bridge, !hasMarkedText() else { return super.insertNewline(sender) }
+        if NSApp?.currentEvent?.modifierFlags.contains(.shift) == true { bridge.insertHardBreak() } else { bridge.insertNewline() }
+    }
+
+    public override func insertLineBreak(_ sender: Any?) {
+        guard let bridge else { return super.insertLineBreak(sender) }
+        bridge.insertHardBreak()
+    }
+
+    public override func insertParagraphSeparator(_ sender: Any?) { insertNewline(sender) }
+
+    public override func insertTab(_ sender: Any?) {
+        if bridge?.indent(true) == true { return }
+        super.insertTab(sender)
+    }
+
+    public override func insertBacktab(_ sender: Any?) {
+        if bridge?.indent(false) == true { return }
+        super.insertBacktab(sender)
+    }
+
+    public override func deleteBackward(_ sender: Any?) {
+        if !hasMarkedText(), bridge?.deleteBackwardAtLineStart() == true { return }
+        super.deleteBackward(sender)
+    }
+
+    public override func deleteForward(_ sender: Any?) {
+        if !hasMarkedText(), bridge?.deleteForwardAtLineEnd() == true { return }
+        super.deleteForward(sender)
+    }
+
+    // MARK: Paste and drop
+
+    public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        // Rich paste (HTML → nodes) is Phase 3 work; plain text keeps the structure rules.
+        guard let bridge, let string = pboard.string(forType: .string) else { return super.readSelection(from: pboard, type: type) }
+        bridge.paste(string)
+        return true
+    }
+
+    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    // MARK: Undo (yrs UndoManager, local origin only)
+
+    @objc public func undo(_ sender: Any?) { bridge?.undo() }
+    @objc public func redo(_ sender: Any?) { bridge?.redo() }
+
+    public override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(undo(_:)): return bridge?.document.canUndo ?? false
+        case #selector(redo(_:)): return bridge?.document.canRedo ?? false
+        default: return super.validateUserInterfaceItem(item)
+        }
+    }
+
+    // MARK: Formatting shortcuts (⌘B ⌘I ⌘U)
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let bridge, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              let key = event.charactersIgnoringModifiers else { return super.performKeyEquivalent(with: event) }
+        switch key {
+        case "b": bridge.toggleMark(PMMark(.bold)); return true
+        case "i": bridge.toggleMark(PMMark(.italic)); return true
+        case "u": bridge.toggleMark(PMMark(.underline)); return true
+        default: return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    // MARK: Task checkboxes
+
+    public override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = checkboxCharacterIndex(at: point), bridge?.toggleTask(atCharacterIndex: index) == true { return }
+        super.mouseDown(with: event)
+    }
+
+    /// The character index of the task line whose checkbox is under `point`, if any.
+    func checkboxCharacterIndex(at point: NSPoint) -> Int? {
+        guard let layout = textLayoutManager, let content = textContentStorage else { return nil }
+        let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        guard let fragment = layout.textLayoutFragment(for: inContainer) else { return nil }
+        let index = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        guard index < (textStorage?.length ?? 0),
+              let decoration = textStorage?.attribute(.ilDecoration, at: index, effectiveRange: nil) as? LineDecoration,
+              case .task = decoration.marker else { return nil }
+        let box = BlockLayoutFragment.markerRect(for: decoration, in: fragment.layoutFragmentFrame)
+        return box.insetBy(dx: -4, dy: -4).contains(inContainer) ? index : nil
+    }
+}

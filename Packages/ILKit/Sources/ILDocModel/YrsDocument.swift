@@ -20,6 +20,9 @@ public final class YrsDocument {
     let doc: UnsafeMutablePointer<YDoc>
     let fragment: UnsafeMutablePointer<Branch>
     private let sink = UpdateSink()
+    /// Origin attached to local write transactions. `YrsUndoManager` tracks only this origin, so
+    /// undo reverts your own changes and never a collaborator's (y-prosemirror's `yUndoPlugin`).
+    public var localOrigin: String?
 
     /// - Parameter clientID: Yjs client ID. Leave `nil` for a random one (production); tests fix
     ///   it so concurrent-insert ordering is reproducible.
@@ -58,7 +61,13 @@ public final class YrsDocument {
     /// changed nothing). This is what goes to `POST /v1/documents/{id}/updates`.
     @discardableResult
     public func transact(_ body: (WriteTransaction) throws -> Void) throws -> Data? {
-        guard let txn = ydoc_write_transaction(doc, 0, nil) else { throw YrsError.transactionUnavailable }
+        let opened: OpaquePointer?
+        if let localOrigin {
+            opened = localOrigin.withCString { ydoc_write_transaction(doc, UInt32(strlen($0)), $0) }
+        } else {
+            opened = ydoc_write_transaction(doc, 0, nil)
+        }
+        guard let txn = opened else { throw YrsError.transactionUnavailable }
         sink.begin()
         do {
             try body(WriteTransaction(raw: txn))
@@ -115,6 +124,14 @@ public final class YrsDocument {
             var len: UInt32 = 0
             return Self.takeBinary(ytransaction_state_vector_v1(txn.raw, &len), len)
         }
+    }
+
+    /// Runs `body` (which commits its own transaction, e.g. an undo) and returns the update it produced.
+    func capturingUpdate(_ body: () -> Bool) -> Data? {
+        sink.begin()
+        let changed = body()
+        let update = sink.end()
+        return changed ? update : nil
     }
 
     static func takeBinary(_ ptr: UnsafeMutablePointer<CChar>?, _ len: UInt32) -> Data {

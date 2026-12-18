@@ -88,6 +88,11 @@ extension MockInterlinedList {
             docs.docs[doc.id] = doc
             return .ok(documentJSON(doc, viewer: me, markdown: false))
         case "putDocumentsIdContent": return putContent(call, me: me)
+        #if IL_YRS
+        // Collaborative editing (Yjs): spec 7.3 save path.
+        case "getDocumentsIdState": return yjsState(call, me: me)
+        case "postDocumentsIdUpdates": return yjsUpdate(call, me: me)
+        #endif
         case "deleteDocumentsId":
             guard let doc = readable(call, me: me) else { return .notFound }
             guard doc.owner == me else { return forbidden("Only the owner can delete this document.") }
@@ -178,6 +183,9 @@ extension MockInterlinedList {
             guard Self.rank(role(me, doc)) >= Self.rank("editor") else { return forbidden("Only editors can restore versions.") }
             let changed = doc.markdown != version.markdown
             if changed {
+                #if IL_YRS
+                yjsImportMarkdown(doc.id, version.markdown)
+                #endif
                 docs.docs[doc.id]?.markdown = version.markdown
                 docs.docs[doc.id]?.version += 1
                 docs.docs[doc.id]?.updatedAt = state.tick()
@@ -371,6 +379,9 @@ extension MockInterlinedList {
         guard markdown.utf8.count <= DocumentService.maxBytes else { return .error(413, "payload_too_large", "Documents are up to 2 MB.") }
         var reply: MockReply
         if markdown != doc.markdown {
+            #if IL_YRS
+            yjsImportMarkdown(doc.id, markdown)
+            #endif
             docs.docs[doc.id]?.markdown = markdown
             docs.docs[doc.id]?.version += 1
             docs.docs[doc.id]?.updatedAt = state.tick()
@@ -382,6 +393,44 @@ extension MockInterlinedList {
         }
         return reply
     }
+
+    #if IL_YRS
+    // MARK: - Yjs (`/state`, `/updates`)
+
+    private func yjsState(_ call: MockCall, me: String) -> MockReply {
+        guard let doc = readable(call, me: me) else { return .notFound }
+        guard let state = yjsEncodedState(doc.id) else {
+            return .error(500, "internal", "Couldn't encode the document state.")
+        }
+        var reply = MockReply(status: 200, body: nil)
+        reply.binary = state
+        let watermark = yjs.watermarks[doc.id] ?? 0
+        reply.headers["ETag"] = "W/\"\(watermark)\""
+        reply.headers["X-Doc-Watermark"] = "\(watermark)"
+        return reply
+    }
+
+    private func yjsUpdate(_ call: MockCall, me: String) -> MockReply {
+        guard let doc = readable(call, me: me) else { return .notFound }
+        guard Self.rank(role(me, doc)) >= Self.rank("editor") else { return forbidden("You can view this document but not edit it.") }
+        guard call.rawBody.count <= MockYjsStore.maxUpdateBytes else {
+            return .error(413, "payload_too_large", "Updates are up to 256 KB.")
+        }
+        yjs.received.append((doc.id, call.rawBody))
+        guard !call.rawBody.isEmpty, yjsApply(doc.id, call.rawBody) else {
+            return MockReply(status: 422, body: ["error": ["code": "validation_failed", "message": "That isn't a Yjs update.",
+                                                           "details": ["fields": [["field": "body", "code": "invalid_yjs_update"]]]]])
+        }
+        let (watermark, previous) = yjsStored(doc.id)
+        var reply = MockReply.ok(["watermark": .string("\(watermark)"), "prev_watermark": .string("\(previous)")])
+        reply.headers["ETag"] = "W/\"\(watermark)\""
+        return reply.with(event: "doc.update", on: "doc/\(doc.id)", data: [
+            "update": .string(call.rawBody.base64EncodedString()), "watermark": .string("\(watermark)"),
+            "prev_watermark": .string("\(previous)"), "actor": .string(me),
+        ])
+    }
+
+    #endif
 
     private func exportJob(me: String) -> MockReply {
         let job = MockAccountStore.Job(id: state.ids.next("ex"), created: state.now, isExport: true)

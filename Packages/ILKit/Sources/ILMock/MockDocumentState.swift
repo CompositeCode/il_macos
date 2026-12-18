@@ -229,7 +229,11 @@ extension MockInterlinedList {
         ]
         if markdown {
             json["markdown"] = .string(doc.markdown)
+            #if IL_YRS
+            json["schema_version"] = .string(yjs.schemaVersions[doc.id] ?? MockYjsStore.schemaVersion)
+            #else
             json["schema_version"] = "1"
+            #endif
         }
         return .object(json)
     }

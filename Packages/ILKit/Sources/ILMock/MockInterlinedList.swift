@@ -15,6 +15,10 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
     let lists = MockListStore()
     let sendTo = MockSendToStore()
     let docs = MockDocumentStore()
+    #if IL_YRS
+    /// Per-document Yjs state for `/state` and `/updates` (only when yrs is built).
+    let yjs = MockYjsStore()
+    #endif
     public let realtime = MockRealtime()
 
     public init() {}
@@ -84,14 +88,19 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
         let bearer = request.headerFields[.authorization]?.replacingOccurrences(of: "Bearer ", with: "")
         let headers = Dictionary(request.headerFields.map { ($0.name.canonicalName.lowercased(), $0.value) },
                                  uniquingKeysWith: { _, last in last })
-        let call = MockCall(operationID: operationID, method: request.method, segments: segments,
+        var call = MockCall(operationID: operationID, method: request.method, segments: segments,
                             query: query, body: json, bearer: bearer, headers: headers)
+        call.rawBody = data
         let reply = state.lock.withLock { handle(call) }
         for event in reply.events { realtime.emit(channel: event.channel, type: event.type, data: event.data) }
 
         var response = HTTPResponse(status: .init(code: reply.status))
         for (name, value) in reply.headers {
             if let field = HTTPField.Name(name) { response.headerFields[field] = value }
+        }
+        if let binary = reply.binary {
+            response.headerFields[.contentType] = "application/octet-stream"
+            return (response, HTTPBody(binary))
         }
         if let text = reply.text {
             response.headerFields[.contentType] = reply.contentType
@@ -112,6 +121,8 @@ struct MockCall {
     var bearer: String?
     /// Request headers, lower-cased names.
     var headers: [String: String] = [:]
+    /// The request body as sent (binary bodies such as Yjs updates).
+    var rawBody = Data()
 
     /// The path segment after `name` (for example the id after `messages`).
     func segment(after name: String) -> String? {
@@ -131,6 +142,8 @@ struct MockReply {
     /// A non-JSON body (for example a Markdown export) with its content type.
     var text: String?
     var contentType = "application/json"
+    /// A binary body (`application/octet-stream`), for example `GET /documents/{id}/state`.
+    var binary: Data?
 
     static func ok(_ body: JSONValue) -> MockReply { MockReply(status: 200, body: body) }
     static func created(_ body: JSONValue) -> MockReply { MockReply(status: 201, body: body) }

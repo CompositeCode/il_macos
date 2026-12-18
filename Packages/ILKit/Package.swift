@@ -82,5 +82,17 @@ if FileManager.default.fileExists(atPath: yrsXCFramework.path) {
             dependencies: ["ILDocModel"],
             resources: [.copy("Fixtures")]
         ),
+        // D-22 gate: TextKit 2 editor bound to the Yjs model (docs/spikes/D-22-gate.md).
+        .target(name: "ILDocEditor", dependencies: ["ILDocModel", "ILCore", "ILDesign"]),
+        .testTarget(
+            name: "ILDocEditorTests",
+            dependencies: ["ILDocEditor", "ILDocModel", "ILCore", "ILMock"]
+        ),
     ]
+    package.products.append(.library(name: "ILDocEditor", targets: ["ILDocEditor"]))
+    // The mock API keeps real Yjs state for `/state` and `/updates` only when yrs is available.
+    if let mock = package.targets.first(where: { $0.name == "ILMock" }) {
+        mock.dependencies.append("ILDocModel")
+        mock.swiftSettings = (mock.swiftSettings ?? []) + [.define("IL_YRS")]
+    }
 }
