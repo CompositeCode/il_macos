@@ -192,8 +192,27 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         apply(newRoot)
     }
 
+    /// Re-reads the given top-level blocks (the main editor after a scoped remote change).
+    private func refreshTopBlocks(_ indexes: Set<Int>) {
+        guard !indexes.isEmpty else { return }
+        var newRoot = root
+        for i in indexes.sorted() {
+            guard i < root.children.count, let node = try? document.yrs.node(at: [i]) else {
+                refreshAll()
+                return
+            }
+            newRoot.update(at: [i]) { $0 = node }
+        }
+        apply(newRoot)
+    }
+
+    /// How many times the whole scope was re-read from Yjs (diagnostics: remote updates should
+    /// usually re-read only the blocks they touched).
+    public private(set) var fullRereads = 0
+
     func refreshAll() {
         guard let scope else { return }
+        fullRereads += 1
         do { apply(try document.yrs.node(at: scope)) } catch {
             logger.error("Refresh failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -322,6 +341,13 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         guard let scope else { return }
         if let changed, changed.count > scope.count, Array(changed.prefix(scope.count)) == scope {
             refreshTopBlock(changed[scope.count])
+        } else if changed == nil, let touched = document.lastChangedTopLevel {
+            // A remote update or undo: re-read only the top-level blocks it touched.
+            if scope.isEmpty {
+                refreshTopBlocks(touched)
+            } else if let top = scope.first, touched.contains(top) {
+                refreshAll()
+            }
         } else {
             refreshAll()
         }
