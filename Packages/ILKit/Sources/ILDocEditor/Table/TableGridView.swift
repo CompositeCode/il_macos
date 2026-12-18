@@ -33,6 +33,7 @@ final class TableGridView: NSView {
         addColumnButton = makeButton(symbol: "plus", label: "Add Column", identifier: "doc-table-add-column", action: #selector(addColumnAtEnd))
         setAccessibilityRole(.table)
         setAccessibilityLabel("Table")
+        setAccessibilityIdentifier("doc-table")
         rebuild()
         NotificationCenter.default.addObserver(self, selector: #selector(cellTextChanged(_:)), name: NSText.didChangeNotification, object: nil)
     }
