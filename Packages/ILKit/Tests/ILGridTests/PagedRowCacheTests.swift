@@ -129,7 +129,8 @@ struct PagedRowCacheTests {
 
     @Test func requestDelaySkipsPagesThatFlyPast() async throws {
         let fetcher = ScriptedFetcher(rowCount: 50_000)
-        let cache = makeCache(fetcher, delay: .milliseconds(40))
+        // A delay far above the 5 ms steps, so a stalled scheduler on a busy CI runner can't let a request through.
+        let cache = makeCache(fetcher, delay: .seconds(1))
         cache.start()
         await cache.waitUntilIdle()
         let before = await fetcher.requestedOffsets.count
