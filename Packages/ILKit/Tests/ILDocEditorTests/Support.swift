@@ -106,3 +106,15 @@ final class Harness {
         #expect(problem == nil, comment ?? Comment(rawValue: problem ?? ""), sourceLocation: sourceLocation)
     }
 }
+
+/// Waits (up to `timeout`) for a condition that async work makes true.
+@MainActor
+func eventually(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + timeout
+    while clock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return condition()
+}

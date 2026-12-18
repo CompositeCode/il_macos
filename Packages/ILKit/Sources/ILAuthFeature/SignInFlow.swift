@@ -2,6 +2,10 @@ import ILCore
 import ILDesign
 import SwiftUI
 
+/// UI tests pass `-ILUITesting` so system AutoFill (password suggestions, Save Password) doesn't cover the
+/// window and swallow the next click.
+private let isUITesting = ProcessInfo.processInfo.arguments.contains("-ILUITesting")
+
 /// The welcome window's flow: sign in → two-factor, or sign up, or reset a password (SPECIFICATION.md 5.1).
 public struct SignInFlow: View {
     @Environment(AccountManager.self) private var accounts
@@ -80,10 +84,10 @@ struct SignInForm: View {
     var body: some View {
         Form {
             TextField("Email", text: $email)
-                .textContentType(.username)
+                .textContentType(isUITesting ? nil : .username)
                 .accessibilityIdentifier("sign-in-email")
             SecureField("Password", text: $password)
-                .textContentType(.password)
+                .textContentType(isUITesting ? nil : .password)
                 .accessibilityIdentifier("sign-in-password")
                 .onSubmit(submit)
             if let error = action.error { ErrorBanner(error) }
@@ -134,7 +138,7 @@ struct TwoFactorForm: View {
             Text(useRecovery ? "Enter one of your recovery codes." : "Enter the code from your authenticator app.")
                 .foregroundStyle(.secondary)
             TextField(useRecovery ? "Recovery code" : "6-digit code", text: $code)
-                .textContentType(.oneTimeCode)
+                .textContentType(isUITesting ? nil : .oneTimeCode)
                 .font(.title3.monospaced())
                 .accessibilityIdentifier("two-factor-code")
                 .onSubmit(submit)
@@ -198,9 +202,9 @@ struct SignUpForm: View {
     var body: some View {
         Form {
             TextField("Display name", text: $displayName).accessibilityIdentifier("sign-up-name")
-            TextField("Email", text: $email).textContentType(.username).accessibilityIdentifier("sign-up-email")
+            TextField("Email", text: $email).textContentType(isUITesting ? nil : .username).accessibilityIdentifier("sign-up-email")
             SecureField("Password (12–128 characters)", text: $password)
-                .textContentType(.newPassword)
+                .textContentType(isUITesting ? nil : .newPassword)
                 .accessibilityIdentifier("sign-up-password")
             if !password.isEmpty && !passwordOK {
                 Text("Use 12 to 128 characters.").font(.caption).foregroundStyle(.orange)

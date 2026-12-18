@@ -264,7 +264,7 @@ struct DirectMessagesFlowTests {
         try await Task.sleep(for: .milliseconds(50))
 
         let sentID = try #require(mock.simulateDirectMessage(from: "grace", to: "ada", text: "Are you there?"))
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { received.contains { $0.type == "dm.message.created" } && received.contains { $0.type == "dm.unread_count" } })
         let hint = try #require(received.first { $0.type == "dm.message.created" })
         #expect(hint.channel == "dm/\(conversation.id)")
         #expect(hint.data?["conversation_id"]?.stringValue == conversation.id)
@@ -276,7 +276,7 @@ struct DirectMessagesFlowTests {
         #expect(try await session.directMessages.unreadCount().unread == 2)
 
         mock.simulateDirectMessageTyping(from: "grace", to: "ada")
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { received.contains { $0.type == "dm.typing" } })
         let typing = try #require(received.first { $0.type == "dm.typing" })
         #expect(typing.channel == "dm/\(conversation.id)/typing")
         #expect(typing.data?["handle"]?.stringValue == "grace")

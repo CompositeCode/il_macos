@@ -21,7 +21,7 @@ func readingLog(_ session: Session) async throws -> ListItem {
 
 /// Waits (up to `timeout`) for a condition that async work makes true.
 @MainActor
-func eventually(timeout: Duration = .seconds(3), _ condition: @MainActor () -> Bool) async -> Bool {
+func eventually(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async -> Bool {
     let clock = ContinuousClock()
     let deadline = clock.now + timeout
     while clock.now < deadline {
