@@ -17,7 +17,9 @@ extension YrsDocument {
                 switch node {
                 case .text(let t):
                     let len = Self.textLength(t, txn.read)
-                    if position.offset <= offset + len {
+                    // A caret before this run (right before an inline leaf) has no index in it: the
+                    // index would be negative, and yffi aborts on out-of-range input.
+                    if position.offset >= offset && position.offset <= offset + len {
                         guard let sticky = ysticky_index_from_index(t, txn.raw, UInt32(position.offset - offset), assoc) else {
                             throw YrsError.invalidRelativePosition
                         }
