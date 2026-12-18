@@ -54,7 +54,7 @@ final class ListWindowModel {
     }
 
     var query: GridQuery {
-        GridQuery(filter: filter.isEmpty ? nil : filter.json, sort: effectiveSort, search: search.isEmpty ? nil : search)
+        GridQuery(filter: filter.isEmpty ? Optional<JSONValue>.none : filter.json, sort: effectiveSort, search: search.isEmpty ? nil : search)
     }
 
     /// The API sorts by one key, so grouping a table sorts by the group field unless a sort is chosen.
@@ -199,8 +199,16 @@ final class ListWindowModel {
         }
     }
 
+    /// `PATCH …/views/{id}` can't change `scope`, so sharing a personal view creates a shared copy (same
+    /// name, kind and config) and removes the personal one.
     func shareWithEveryone(_ view: ViewItem) async {
-        await perform { replaceView(try await $0.lists.updateView(listID, viewID: view.id, ["scope": "shared"])) }
+        await perform {
+            let shared = try await $0.lists.createView(listID, name: view.name, kind: view.kind, shared: true, config: view.config)
+            try await $0.lists.deleteView(listID, viewID: view.id)
+            views.removeAll { $0.id == view.id }
+            views.append(shared)
+            if currentViewID == view.id { currentViewID = shared.id }
+        }
     }
 
     func makeMyDefault(_ view: ViewItem) async {
@@ -278,7 +286,7 @@ final class ListWindowModel {
     func update(_ row: RowItem, changes: [String: JSONValue]) async -> RowEditConflict? {
         guard let session else { return nil }
         var merged = row.data
-        for (key, value) in changes { merged[key] = value.isNull ? nil : value }
+        for (key, value) in changes { merged[key] = JSONValue.present(value) }
         let problems = RowValidator.validate(merged, fields: fields, changedKeys: Set(changes.keys))
         guard problems.isEmpty else {
             error = ILError(kind: .api(status: 422, code: "validation_failed"), message: problems.map { key, message in

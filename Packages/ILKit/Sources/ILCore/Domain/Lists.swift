@@ -103,9 +103,9 @@ public struct FieldItem: Identifiable, Hashable, Sendable {
         helpText = v["help_text"]?.stringValue
         placeholder = v["placeholder"]?.stringValue
         archivedAt = v["archived_at"]?.stringValue
-        validation = v["validation"].flatMap { $0.isNull ? nil : $0 }
-        visibility = v["visibility"].flatMap { $0.isNull ? nil : $0 }
-        defaultValue = v["default_value"].flatMap { $0.isNull ? nil : $0 }
+        validation = JSONValue.present(v["validation"])
+        visibility = JSONValue.present(v["visibility"])
+        defaultValue = JSONValue.present(v["default_value"])
         defaultDynamic = v["default_dynamic"]?.stringValue
     }
 
@@ -246,7 +246,7 @@ public struct ViewItem: Identifiable, Hashable, Sendable {
         }
         return config["sort"]?.stringValue
     }
-    public var filter: JSONValue? { config["filter"].flatMap { $0.isNull ? nil : $0 } }
+    public var filter: JSONValue? { JSONValue.present(config["filter"]) }
     public var groupBy: String? { config["group_by"]?.stringValue }
     /// Kanban columns: `kanban_field`, falling back to `group_by`.
     public var kanbanField: String? { config["kanban_field"]?.stringValue ?? groupBy }
@@ -328,7 +328,10 @@ public struct ListService: Sendable {
 
     public func list(_ id: String) async throws -> ListItem {
         try await api {
-            try ListItem(json(try await client.getListsId(path: .init(id: id), query: .init(expand: "fields,views,owner,my_role,watching,breadcrumbs")).ok.body.json))
+            let (output, raw) = try await withRawResponse {
+                try await client.getListsId(path: .init(id: id), query: .init(expand: "fields,views,owner,my_role,watching,breadcrumbs"))
+            }
+            return ListItem(try Self.complete(json(output.ok.body.json), raw: raw))
         }
     }
 
@@ -342,7 +345,7 @@ public struct ListService: Sendable {
                 if object["display_order"] == nil { object["display_order"] = .number(Double(offset)) }
                 return .object(object)
             }
-            var body: [String: JSONValue] = ["title": .string(title), "visibility": .string(visibility), "fields": .array(ordered)]
+            var body: [String: JSONValue] = ["title": .string(title), "visibility": .string(visibility), "fields": .array(ordered.map(Self.expressible))]
             if let description, !description.isEmpty { body["description"] = .string(description) }
             if let folderID { body["folder_id"] = .string(folderID) }
             if let parentListID { body["parent_list_id"] = .string(parentListID) }
@@ -382,7 +385,8 @@ public struct ListService: Sendable {
 
     public func templates() async throws -> [ListTemplateItem] {
         try await api {
-            let value = try json(try await client.getListTemplates().ok.body.json)
+            let (output, raw) = try await withRawResponse { try await client.getListTemplates() }
+            let value = try Self.complete(json(output.ok.body.json), raw: raw)
             return (value["data"]?.arrayValue ?? []).map(ListTemplateItem.init)
         }
     }
@@ -391,7 +395,10 @@ public struct ListService: Sendable {
 
     public func fields(_ id: String, includeArchived: Bool = false) async throws -> [FieldItem] {
         try await api {
-            let value = try json(try await client.getListsIdFields(path: .init(id: id), query: .init(includeArchived: includeArchived ? "true" : nil)).ok.body.json)
+            let (output, raw) = try await withRawResponse {
+                try await client.getListsIdFields(path: .init(id: id), query: .init(includeArchived: includeArchived ? "true" : nil))
+            }
+            let value = try Self.complete(json(output.ok.body.json), raw: raw)
             return (value["data"]?.arrayValue ?? value["fields"]?.arrayValue ?? []).map(FieldItem.init)
         }
     }
@@ -399,7 +406,10 @@ public struct ListService: Sendable {
     public func addField(_ id: String, _ field: JSONValue, schemaETag: String) async throws -> FieldItem {
         try await api {
             try await withBodyPatch(Self.unexpressedFieldKeys(field)) {
-                FieldItem(try json(try await client.postListsIdFields(path: .init(id: id), headers: .init(ifMatch: schemaETag), body: .json(try payload(field))).created.body.json))
+                let (output, raw) = try await withRawResponse {
+                    try await client.postListsIdFields(path: .init(id: id), headers: .init(ifMatch: schemaETag), body: .json(try payload(Self.expressible(field))))
+                }
+                return FieldItem(try Self.complete(json(output.created.body.json), raw: raw))
             }
         }
     }
@@ -410,12 +420,35 @@ public struct ListService: Sendable {
         return ["visibility": visibility]
     }
 
+    /// The raw response when it was captured: the generated `Field` drops `visibility` and `ViewConfig`
+    /// drops `filter` (anyOf with null), so list services read those from the raw JSON.
+    static func complete(_ typed: JSONValue, raw: JSONValue?) -> JSONValue {
+        raw ?? typed
+    }
+
+    /// The field without the keys the generated body can't decode (they go in the body patch).
+    static func expressible(_ field: JSONValue) -> JSONValue {
+        guard case .object(var object) = field else { return field }
+        object["visibility"] = nil
+        return .object(object)
+    }
+
+    /// A view body without `config.filter` (sent in the body patch with the whole config).
+    static func expressibleView(_ body: [String: JSONValue]) -> [String: JSONValue] {
+        var body = body
+        if case .object(var config)? = body["config"] {
+            config["filter"] = nil
+            body["config"] = .object(config)
+        }
+        return body
+    }
+
     /// Changes a field. With `dryRun`, returns how many rows wouldn't fit a new type ("Check rows").
     public func updateField(_ id: String, key: String, _ changes: JSONValue, schemaETag: String, dryRun: Bool = false) async throws -> (failing: Int, rows: [String]) {
         try await api {
             let output = try await withBodyPatch(Self.unexpressedFieldKeys(changes)) {
                 try await client.patchListsIdFieldsKey(path: .init(id: id, key: key), query: .init(dryRun: dryRun ? "true" : nil),
-                                                       headers: .init(ifMatch: schemaETag), body: .json(try payload(changes)))
+                                                       headers: .init(ifMatch: schemaETag), body: .json(try payload(Self.expressible(changes))))
             }
             let value = try json(try output.ok.body.json)
             return (value["failing_count"]?.intValue ?? 0, value["failing_rows"]?.arrayValue?.compactMap(\.stringValue) ?? [])
@@ -614,7 +647,10 @@ public struct ListService: Sendable {
     // MARK: Views
 
     public func views(_ id: String) async throws -> [ViewItem] {
-        try await api { (try json(try await client.getListsIdViews(path: .init(id: id)).ok.body.json)["data"]?.arrayValue ?? []).map(ViewItem.init) }
+        try await api {
+            let (output, raw) = try await withRawResponse { try await client.getListsIdViews(path: .init(id: id)) }
+            return (try Self.complete(json(output.ok.body.json), raw: raw)["data"]?.arrayValue ?? []).map(ViewItem.init)
+        }
     }
 
     public func createView(_ id: String, name: String, kind: String, shared: Bool, config: JSONValue = [:]) async throws -> ViewItem {
@@ -622,7 +658,10 @@ public struct ListService: Sendable {
             let body: JSONValue = ["name": .string(name), "kind": .string(kind), "scope": .string(shared ? "shared" : "personal"), "config": config]
             // `config.filter` is an anyOf with null that the generated body drops: send the config as given.
             return try await withBodyPatch(["config": config]) {
-                ViewItem(try json(try await client.postListsIdViews(path: .init(id: id), body: .json(try payload(body))).created.body.json))
+                let (output, raw) = try await withRawResponse {
+                    try await client.postListsIdViews(path: .init(id: id), body: .json(try payload(.object(Self.expressibleView(body.objectValue ?? [:])))))
+                }
+                return ViewItem(try Self.complete(json(output.created.body.json), raw: raw))
             }
         }
     }
@@ -630,7 +669,10 @@ public struct ListService: Sendable {
     public func updateView(_ id: String, viewID: String, _ changes: [String: JSONValue]) async throws -> ViewItem {
         try await api {
             try await withBodyPatch(changes["config"].map { ["config": $0] } ?? [:]) {
-                ViewItem(try json(try await client.patchListsIdViewsViewId(path: .init(id: id, viewId: viewID), body: .json(try payload(.object(changes)))).ok.body.json))
+                let (output, raw) = try await withRawResponse {
+                    try await client.patchListsIdViewsViewId(path: .init(id: id, viewId: viewID), body: .json(try payload(.object(Self.expressibleView(changes)))))
+                }
+                return ViewItem(try Self.complete(json(output.ok.body.json), raw: raw))
             }
         }
     }

@@ -316,11 +316,11 @@ struct FieldEditorForm: View {
                     case "integer", "multiple":
                         Toggle(key == "integer" ? "Whole numbers only" : "Allow several values", isOn: Binding(
                             get: { draft.validation[key]?.boolValue ?? false },
-                            set: { draft.validation[key] = $0 ? .bool(true) : nil }))
+                            set: { draft.validation[key] = JSONValue.present($0 ? .bool(true) : .null) }))
                     case "pattern", "currency", "list_id":
                         TextField(["pattern": "Pattern (regular expression)", "currency": "Currency code", "list_id": "Linked list ID"][key]!,
                                   text: Binding(get: { draft.validation[key]?.stringValue ?? "" },
-                                                set: { draft.validation[key] = $0.isEmpty ? nil : .string(key == "currency" ? $0.uppercased() : $0) }))
+                                                set: { draft.validation[key] = JSONValue.present($0.isEmpty ? .null : .string(key == "currency" ? $0.uppercased() : $0)) }))
                             .font(key == "pattern" ? .body.monospaced() : .body)
                             .accessibilityIdentifier("field-validation-\(key)")
                     default:

@@ -123,7 +123,7 @@ final class ListGridModel {
     func commit(rowIndex: Int, key: String, value: JSONValue) async -> GridEditOutcome {
         guard let row = cache.row(at: rowIndex) else { return .notLoaded }
         var data = row.data
-        data[key] = value.isNull ? nil : value
+        data[key] = JSONValue.present(value)
         if let problem = RowValidator.validate(data, fields: fields, changedKeys: [key])[key] {
             message = "\(fields.first { $0.key == key }?.label ?? key): \(problem)"
             NSSound.beep()
@@ -132,9 +132,11 @@ final class ListGridModel {
         let previous = row.data[key] ?? .null
         let outcome = await editor.commit(rowIndex: rowIndex, key: key, value: value)
         if case .saved = outcome {
-            registerUndo("Edit") { model in
+            registerUndo("Edit", undo: { model in
                 await model.editor.commit(rowID: row.id, changes: [key: previous])
-            }
+            }, redo: { model in
+                await model.editor.commit(rowID: row.id, changes: [key: value])
+            })
         }
         return outcome
     }
@@ -158,7 +160,7 @@ final class ListGridModel {
         for update in plan.updates {
             guard let index = cache.index(ofRowID: update.rowID), let row = cache.row(at: index) else { continue }
             var data = row.data
-            for (key, value) in update.changes { data[key] = value.isNull ? nil : value }
+            for (key, value) in update.changes { data[key] = JSONValue.present(value) }
             for (key, problem) in RowValidator.validate(data, fields: fields, changedKeys: Set(update.changes.keys)) {
                 problems.append("Row \(index + 1), \(fields.first { $0.key == key }?.label ?? key): \(problem)")
             }
@@ -179,14 +181,14 @@ final class ListGridModel {
         if !result.conflicts.isEmpty, let first = result.conflicts.first { conflict = RowEditConflict(grid: first) }
         if !result.failures.isEmpty { message = result.failures.prefix(5).joined(separator: "\n") }
         let newIDs = created.ids
-        registerUndo("Paste") { model in
+        let pasted = plan.updates.map { (rowID: $0.rowID, values: $0.changes) }
+        registerUndo("Paste", undo: { model in
             for item in previous { await model.editor.commit(rowID: item.rowID, changes: item.values) }
-            if !newIDs.isEmpty {
-                _ = try? await model.api.deleteRows(model.listID, ids: newIDs)
-                model.noteLocal(newIDs)
-                model.reload()
-            }
-        }
+            if !newIDs.isEmpty { await model.performDelete(newIDs) }
+        }, redo: { model in
+            for item in pasted { await model.editor.commit(rowID: item.rowID, changes: item.values) }
+            if !newIDs.isEmpty { await model.performRestore(newIDs) }
+        })
     }
 
     /// Runs the plan, tracking the IDs of rows it creates (for Undo and to skip their realtime echo).
@@ -219,7 +221,9 @@ final class ListGridModel {
             noteLocal(deleted)
             controller?.tableView.deselectAll(nil)
             reload()
-            registerUndo(deleted.count == 1 ? "Delete Row" : "Delete Rows") { model in await model.restore(deleted) }
+            registerUndo(deleted.count == 1 ? "Delete Row" : "Delete Rows",
+                         undo: { model in await model.performRestore(deleted) },
+                         redo: { model in await model.performDelete(deleted) })
             return deleted
         } catch {
             message = ILError.from(error).message
@@ -227,16 +231,25 @@ final class ListGridModel {
         }
     }
 
-    func restore(_ ids: [String]) async {
+    /// Restores deleted rows (Undo of a delete). Doesn't register Undo itself.
+    func performRestore(_ ids: [String]) async {
         do {
             for id in ids { _ = try await api.restoreRow(listID, rowID: id) }
             noteLocal(ids)
             reload()
-            registerUndo(ids.count == 1 ? "Restore Row" : "Restore Rows") { model in
-                _ = try? await model.api.deleteRows(model.listID, ids: ids)
-                model.noteLocal(ids)
-                model.reload()
+        } catch {
+            message = ILError.from(error).message
+        }
+    }
+
+    /// Deletes rows by ID (Redo of a delete, Undo of a paste). Doesn't register Undo itself.
+    func performDelete(_ ids: [String]) async {
+        do {
+            for start in stride(from: 0, to: ids.count, by: 500) {
+                _ = try await api.deleteRows(listID, ids: Array(ids[start..<min(start + 500, ids.count)]))
             }
+            noteLocal(ids)
+            reload()
         } catch {
             message = ILError.from(error).message
         }
@@ -323,10 +336,17 @@ final class ListGridModel {
 
     // MARK: Undo
 
-    private func registerUndo(_ name: String, _ work: @escaping @MainActor (ListGridModel) async -> Void) {
+    typealias UndoWork = @MainActor (ListGridModel) async -> Void
+
+    /// Registers both directions at once: the server work is async, but Undo/Redo registration must happen
+    /// synchronously inside the undo handler (so the inverse lands on the redo stack, in the right group).
+    private func registerUndo(_ name: String, undo: @escaping UndoWork, redo: @escaping UndoWork) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { model in
-            MainActor.assumeIsolated { Task { await work(model) } }
+            MainActor.assumeIsolated {
+                model.registerUndo(name, undo: redo, redo: undo)
+                Task { await undo(model) }
+            }
         }
         undoManager.setActionName(name)
     }

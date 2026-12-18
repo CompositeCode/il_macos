@@ -1,5 +1,23 @@
 import Foundation
 
+/// `JSONValue` is `ExpressibleByNilLiteral` (`nil` → `.null`), so `optional == nil` and `cond ? nil : value`
+/// can mean `.null` rather than "absent". These say which is meant.
+public extension JSONValue {
+    /// Absent for `nil` and `.null`, so assigning it to a dictionary key removes the key.
+    static func present(_ value: JSONValue?) -> JSONValue? {
+        guard let value, !value.isNull else { return Optional<JSONValue>.none }
+        return value
+    }
+}
+
+public extension Optional where Wrapped == JSONValue {
+    /// True only for `.none` (not for `.some(.null)`).
+    var isMissing: Bool {
+        if case .none = self { return true }
+        return false
+    }
+}
+
 /// RuleGroup operators (`RuleCondition.op`), shared by field visibility rules, view filters and the rows `filter`.
 public enum RuleOperator: String, CaseIterable, Sendable, Identifiable {
     case eq, neq, `in`, nin, gt, gte, lt, lte, contains
@@ -178,7 +196,7 @@ public struct RuleGroup: Hashable, Sendable, Identifiable {
             switch item {
             case .condition(let condition):
                 if !fieldKeys.contains(condition.field) { problems.append("Choose a field for every rule.") }
-                if condition.op.needsValue, condition.value == nil || condition.value == .string("") {
+                if condition.op.needsValue, condition.value.isMissing || condition.value == .string("") || condition.value == .null {
                     problems.append("Enter a value for “\(condition.op.label)”.")
                 }
             case .group(let group):

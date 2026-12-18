@@ -42,7 +42,7 @@ struct RowFormFields: View {
     }
 
     private func binding(_ key: String) -> Binding<JSONValue?> {
-        Binding(get: { data[key] }, set: { data[key] = ($0?.isNull ?? true) ? nil : $0 })
+        Binding(get: { data[key] }, set: { data[key] = JSONValue.present($0) })
     }
 }
 
@@ -82,8 +82,8 @@ struct FieldValueEditor: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("\(star) star\(star == 1 ? "" : "s")")
                 }
-                if value != nil {
-                    Button("Clear") { value = nil }.buttonStyle(.borderless).controlSize(.small)
+                if !value.isMissing {
+                    Button("Clear") { value = .none }.buttonStyle(.borderless).controlSize(.small)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -95,9 +95,9 @@ struct FieldValueEditor: View {
                 .toggleStyle(.checkbox)
         case "date", "datetime":
             HStack {
-                Toggle("Set", isOn: Binding(get: { value != nil }, set: { value = $0 ? Self.encodeDate(Date(), field.type) : nil }))
+                Toggle("Set", isOn: Binding(get: { !value.isMissing }, set: { value = JSONValue.present($0 ? Self.encodeDate(Date(), field.type) : .null) }))
                     .toggleStyle(.checkbox)
-                if value != nil {
+                if !value.isMissing {
                     DatePicker(field.label, selection: Binding(get: { Self.decodeDate(value, field.type) ?? Date() },
                                                                set: { value = Self.encodeDate($0, field.type) }),
                                displayedComponents: field.type == "date" ? [.date] : [.date, .hourAndMinute])
@@ -105,7 +105,7 @@ struct FieldValueEditor: View {
                 }
             }
         case "select", "priority":
-            Picker(field.label, selection: Binding(get: { value?.stringValue ?? "" }, set: { value = $0.isEmpty ? nil : .string($0) })) {
+            Picker(field.label, selection: Binding(get: { value?.stringValue ?? "" }, set: { value = JSONValue.present($0.isEmpty ? .null : .string($0)) })) {
                 Text("None").tag("")
                 ForEach(FieldEditing.options(for: field), id: \.value) { Text($0.label).tag($0.value) }
             }
@@ -118,7 +118,7 @@ struct FieldValueEditor: View {
                         var values = field.options.map(\.value).filter { selected.contains($0) }
                         if on { values.append(option.value) } else { values.removeAll { $0 == option.value } }
                         let ordered = field.options.map(\.value).filter { values.contains($0) }
-                        value = ordered.isEmpty ? nil : .array(ordered.map(JSONValue.string))
+                        value = JSONValue.present(ordered.isEmpty ? .null : .array(ordered.map(JSONValue.string)))
                     }))
                     .toggleStyle(.checkbox)
                 }
@@ -140,7 +140,7 @@ struct FieldValueEditor: View {
                 Spacer()
                 if uploading { ProgressView().controlSize(.small) }
                 Button("Choose…") { importing = true }.disabled(uploading)
-                if value != nil { Button("Remove") { value = nil } }
+                if !value.isMissing { Button("Remove") { value = .none } }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: field.type == "image" ? [.image] : [.item]) { result in
                 guard case .success(let url) = result else { return }
@@ -156,14 +156,14 @@ struct FieldValueEditor: View {
 
     private var text: Binding<String> {
         Binding(get: { value?.stringValue ?? value.map { RuleEvaluator.text($0) } ?? "" },
-                set: { value = $0.isEmpty ? nil : .string($0) })
+                set: { value = JSONValue.present($0.isEmpty ? .null : .string($0)) })
     }
 
     /// Unparseable text stays a string, so validation can say "Enter a number".
     private var numberText: Binding<String> {
         Binding(get: { value.map { RuleEvaluator.text($0) } ?? "" }, set: { text in
             let trimmed = text.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { value = nil } else if let number = Double(trimmed) { value = .number(number) } else { value = .string(trimmed) }
+            if trimmed.isEmpty { value = .none } else if let number = Double(trimmed) { value = .number(number) } else { value = .string(trimmed) }
         })
     }
 
@@ -172,7 +172,7 @@ struct FieldValueEditor: View {
             (value?.arrayValue ?? value.map { [$0] } ?? []).compactMap(\.stringValue).joined(separator: ", ")
         }, set: { text in
             let ids = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            if ids.isEmpty { value = nil } else if field.validation?["multiple"]?.boolValue == true { value = .array(ids.map(JSONValue.string)) }
+            if ids.isEmpty { value = .none } else if field.validation?["multiple"]?.boolValue == true { value = .array(ids.map(JSONValue.string)) }
             else { value = .string(ids[0]) }
         })
     }
@@ -181,9 +181,9 @@ struct FieldValueEditor: View {
         Binding(get: { value?[key].map { RuleEvaluator.text($0) } ?? "" }, set: { text in
             var object = value?.objectValue ?? [:]
             let trimmed = text.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { object[key] = nil } else if key == "label" { object[key] = .string(trimmed) }
+            if trimmed.isEmpty { object.removeValue(forKey: key) } else if key == "label" { object[key] = .string(trimmed) }
             else { object[key] = Double(trimmed).map(JSONValue.number) ?? .string(trimmed) }
-            value = object.isEmpty ? nil : .object(object)
+            value = JSONValue.present(object.isEmpty ? .null : .object(object))
         })
     }
 

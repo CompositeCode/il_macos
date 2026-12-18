@@ -114,6 +114,14 @@ extension MockInterlinedList {
                 fields = tpl.fields
                 rows = tpl.rows.map { ["data": $0] }
             }
+            // Stored fields carry every Field property the contract requires.
+            fields = fields.enumerated().map { offset, field in
+                guard case .object(var object) = field else { return field }
+                object["required"] = object["required"] ?? false
+                object["hidden"] = object["hidden"] ?? false
+                object["display_order"] = object["display_order"] ?? .number(Double(offset))
+                return .object(object)
+            }
             let id = addList(owner: me, title: call.string("title") ?? "Untitled", fields: fields,
                              folder: call.string("folder_id"), parent: call.string("parent_list_id"))
             lists.lists[id]?.description = call.string("description")
@@ -286,6 +294,18 @@ extension MockInterlinedList {
             guard let listID, visibleList(listID, me) != nil else { return .notFound }
             let rows = call.body?["rows"]?.arrayValue ?? []
             guard rows.count <= 500 else { return .error(422, "validation_failed", "Up to 500 rows at a time.") }
+            // All or nothing: every row must have the required fields.
+            let required = (lists.lists[listID]?.fields ?? []).filter { $0["required"]?.boolValue == true && ($0["archived_at"]?.isNull ?? true) }
+            for (index, row) in rows.enumerated() {
+                let data = row["data"]?.objectValue ?? [:]
+                for field in required {
+                    let key = field["key"]?.stringValue ?? ""
+                    if data[key] == nil || data[key] == .null || data[key]?.stringValue == "" {
+                        return MockReply(status: 422, body: ["error": ["code": "validation_failed", "message": .string("Row \(index + 1): fill in the required fields."),
+                                                                       "details": ["fields": .object([key: "Required"]), "row": .number(Double(index))]]])
+                    }
+                }
+            }
             let ids = rows.map { addRow(listID, $0["data"]?.objectValue ?? [:]) }
             for id in ids { lists.contributions[id] = (me, []) }
             return .created(["count": .number(Double(ids.count)), "data": .array(ids.compactMap { lists.rows[$0] }.map(rowJSON))])
@@ -304,7 +324,7 @@ extension MockInterlinedList {
                 }
             }
             row.history.append(row.data)
-            for (key, value) in changes { row.data[key] = value.isNull ? nil : value }
+            for (key, value) in changes { if value.isNull { row.data.removeValue(forKey: key) } else { row.data[key] = value } }
             row.version += 1
             row.updatedAt = state.tick()
             lists.rows[rowID] = row
@@ -411,7 +431,6 @@ extension MockInterlinedList {
             if let name = call.string("name") { lists.views[viewID]?.name = name }
             if let kind = call.string("kind") { lists.views[viewID]?.kind = kind }
             if let config = call.body?["config"] { lists.views[viewID]?.config = config }
-            if let scope = call.string("scope") { lists.views[viewID]?.scope = scope; if scope == "shared" { lists.views[viewID]?.owner = nil } }
             if let isDefault = call.body?["is_default"]?.boolValue {
                 if isDefault, let list = lists.views[viewID]?.listID {
                     for key in lists.views.keys where lists.views[key]?.listID == list { lists.views[key]?.isDefault = false }

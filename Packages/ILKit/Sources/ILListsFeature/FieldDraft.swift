@@ -56,7 +56,7 @@ struct FieldDraft: Identifiable, Hashable {
         placeholder = field.placeholder ?? ""
         helpText = field.helpText ?? ""
         if let dynamic = field.defaultDynamic, let mode = DefaultMode(rawValue: dynamic) { defaultMode = mode }
-        else if field.defaultValue != nil { defaultMode = .fixed; defaultValue = field.defaultValue }
+        else if !field.defaultValue.isMissing { defaultMode = .fixed; defaultValue = field.defaultValue }
         validation = field.validation?.objectValue ?? [:]
         visibility = RuleGroup(json: field.visibility)
     }
