@@ -35,8 +35,13 @@ public struct NewListSheet: View {
     @State private var aiError: ILError?
     // GitHub
     @State private var githubConnected: Bool?
+    @State private var orgs: [String] = []
+    /// `nil`: the person's own repositories.
+    @State private var org: String?
     @State private var repos: [GitHubRepoItem] = []
     @State private var repo: String?
+    @State private var loadingRepos = false
+    @State private var githubError: String?
 
     /// - Parameters:
     ///   - folderID: the folder to create in (the overview's current folder).
@@ -343,11 +348,27 @@ public struct NewListSheet: View {
                 Link("Connect GitHub on the website…", destination: URL(string: "https://interlinedlist.com/settings/integrations")!)
                     .accessibilityIdentifier("github-connect")
             case true?:
-                Picker("Repository", selection: $repo) {
-                    Text("Choose a repository").tag(String?.none)
-                    ForEach(repos.filter(\.hasIssues)) { Text($0.fullName + ($0.isPrivate ? " (private)" : "")).tag(Optional($0.fullName)) }
+                Picker("Organization", selection: $org) {
+                    Text("Your repositories").tag(String?.none)
+                    if !orgs.isEmpty { Divider() }
+                    ForEach(orgs, id: \.self) { Text($0).tag(Optional($0)) }
                 }
-                .accessibilityIdentifier("github-repo")
+                .accessibilityIdentifier("github-org")
+                HStack {
+                    Picker("Repository", selection: $repo) {
+                        Text("Choose a repository").tag(String?.none)
+                        ForEach(repos.filter(\.hasIssues)) { Text($0.fullName + ($0.isPrivate ? " (private)" : "")).tag(Optional($0.fullName)) }
+                    }
+                    .disabled(loadingRepos)
+                    .accessibilityIdentifier("github-repo")
+                    if loadingRepos { ProgressView().controlSize(.small) }
+                }
+                if !loadingRepos, githubError == nil, repos.allSatisfy({ !$0.hasIssues }) {
+                    Text(org.map { "No repositories in \($0) have issues turned on." } ?? "None of your repositories have issues turned on.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("github-no-repos")
+                }
+                if let githubError { Text(githubError).font(.caption).foregroundStyle(.red) }
             }
             Spacer()
         }
@@ -356,7 +377,32 @@ public struct NewListSheet: View {
             guard githubConnected == nil else { return }
             let connected = (try? await session.integrations.list())?.contains { $0.platform == "github" } ?? false
             githubConnected = connected
-            if connected { repos = (try? await session.lists.repositories(org: nil)) ?? [] }
+            guard connected else { return }
+            do { orgs = try await session.lists.repositoryOrgs() } catch { githubError = ILError.from(error).message }
+            await loadRepos()
+        }
+        .onChange(of: org) { _, _ in Task { await loadRepos() } }
+        .onChange(of: repo) { _, new in
+            // Name the list after the repository unless the person typed a title.
+            if let name = new.flatMap({ full in repos.first { $0.fullName == full }?.name }), title.isEmpty || repos.contains(where: { $0.name == title }) {
+                title = name
+            }
+        }
+    }
+
+    /// Repositories of the chosen organisation (or the person's own) (`GET /v1/integrations/github/repos?org=`).
+    private func loadRepos() async {
+        loadingRepos = true
+        defer { loadingRepos = false }
+        let requested = org
+        do {
+            let loaded = try await session.lists.repositories(org: requested)
+            guard requested == org else { return }
+            repos = loaded
+            if let repo, !loaded.contains(where: { $0.fullName == repo }) { self.repo = nil }
+            githubError = nil
+        } catch {
+            githubError = ILError.from(error).message
         }
     }
 

@@ -122,8 +122,12 @@ extension MockInterlinedList {
                 object["display_order"] = object["display_order"] ?? .number(Double(offset))
                 return .object(object)
             }
+            // A GitHub-backed list mirrors a repository's issues with a fixed field set.
+            let github = call.body?["source"]?["type"]?.stringValue == "github"
+            if github { fields = Self.gitHubIssueFields }
             let id = addList(owner: me, title: call.string("title") ?? "Untitled", fields: fields,
                              folder: call.string("folder_id"), parent: call.string("parent_list_id"))
+            if github { lists.lists[id]?.source = "github" }
             lists.lists[id]?.description = call.string("description")
             lists.lists[id]?.visibility = call.string("visibility") ?? "private"
             for row in rows { addRow(id, row["data"]?.objectValue ?? row.objectValue ?? [:]) }
@@ -539,6 +543,14 @@ extension MockInterlinedList {
     }
 
     // MARK: Helpers
+
+    static let gitHubIssueFields: [JSONValue] = [
+        ["key": "title", "label": "Title", "type": "text", "required": true, "display_order": 0, "hidden": false],
+        ["key": "number", "label": "Number", "type": "number", "required": false, "display_order": 1, "hidden": false],
+        ["key": "state", "label": "State", "type": "select", "required": false, "display_order": 2, "hidden": false,
+         "options": [["value": "open", "label": "Open"], ["value": "closed", "label": "Closed"]]],
+        ["key": "url", "label": "URL", "type": "url", "required": false, "display_order": 3, "hidden": false],
+    ]
 
     static let maxRowOffset = 10_000
     static let totalCap = 10_000

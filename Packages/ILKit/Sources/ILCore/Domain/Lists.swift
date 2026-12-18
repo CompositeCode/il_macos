@@ -821,8 +821,9 @@ public struct ListService: Sendable {
     public func createRepositoryList(title: String, owner: String, repo: String, visibility: String, folderID: String?) async throws -> ListItem {
         try await api {
             let source: JSONValue = ["type": "github", "owner": .string(owner), "repo": .string(repo)]
-            var body: [String: JSONValue] = ["title": .string(title), "visibility": .string(visibility), "source": source]
+            var body: [String: JSONValue] = ["title": .string(title), "visibility": .string(visibility)]
             if let folderID { body["folder_id"] = .string(folderID) }
+            // The generated body can't hold `source` (its `type` is a `const`), so it goes on the wire as a patch (A-26).
             return try await withBodyPatch(["source": source]) {
                 try ListItem(json(try await client.postLists(body: .json(try payload(.object(body)))).created.body.json))
             }

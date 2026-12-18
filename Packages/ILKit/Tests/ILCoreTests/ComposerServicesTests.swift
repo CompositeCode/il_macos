@@ -28,8 +28,10 @@ struct ComposerServicesTests {
 
     @Test func integrationsAndSplitPreview() async throws {
         let session = try await signedIn()
-        let accounts = try await session.integrations.list()
-        #expect(accounts.map(\.platform) == ["mastodon", "bluesky"])
+        let all = try await session.integrations.list()
+        #expect(all.map(\.platform) == ["mastodon", "bluesky", "github"])
+        let accounts = all.filter(\.isCrossPostTarget)
+        #expect(accounts.map(\.platform) == ["mastodon", "bluesky"], "GitHub isn't a cross-post target")
         let long = String(repeating: "word ", count: 80)
         let split = try await session.integrations.splitPreview(content: long, accountIDs: accounts.map(\.id))
         let bluesky = try #require(split.first { $0.platform == "bluesky" })

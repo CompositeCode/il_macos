@@ -141,7 +141,38 @@ extension MockInterlinedList {
              "avatar_url": nil, "created_at": nil, "instance_host": nil, "last_verified_at": nil, "token_expires_at": nil]
         }
         return [account("sa_0000000000000000000000000M", "mastodon", "@ada@hachyderm.io", limit: 500, isDefault: true),
-                account("sa_0000000000000000000000000B", "bluesky", "ada.bsky.social", limit: 300, isDefault: false)]
+                account("sa_0000000000000000000000000B", "bluesky", "ada.bsky.social", limit: 300, isDefault: false),
+                account("sa_0000000000000000000000000G", "github", "ada-lovelace", limit: 0, isDefault: false)]
+    }
+
+    private func hasGitHub(_ me: String) -> Bool {
+        (misc.integrations[me] ?? defaultIntegrations(me)).contains { $0["platform"]?.stringValue == "github" }
+    }
+
+    /// GitHub organisations and repositories for Ada's connected account (`GitHubOrg`, `GitHubRepo`).
+    static let gitHubOrgs: [(login: String, repos: [(name: String, isPrivate: Bool, hasIssues: Bool)])] = [
+        ("analytical-society", [("minutes", false, true), ("website", false, false), ("engine-notes", true, true)]),
+        ("difference-engine-co", [("blueprints", true, true)]),
+    ]
+    static let gitHubPersonalRepos: [(name: String, isPrivate: Bool, hasIssues: Bool)] = [("notes", false, true), ("poetical-science", true, true)]
+
+    /// GitHub picker routes. Runs under `state.lock`.
+    func handleGitHub(_ call: MockCall, me: String) -> MockReply? {
+        switch call.operationID {
+        case "getIntegrationsGithubOrgs":
+            guard hasGitHub(me) else { return .error(409, "account_not_configured", "Connect a GitHub account first.") }
+            return .ok(["data": .array(Self.gitHubOrgs.map { ["login": .string($0.login), "avatar_url": nil] })])
+        case "getIntegrationsGithubRepos":
+            guard hasGitHub(me) else { return .error(409, "account_not_configured", "Connect a GitHub account first.") }
+            let owner = call.query["org"] ?? "ada-lovelace"
+            let repos = call.query["org"].map { org in Self.gitHubOrgs.first { $0.login == org }?.repos ?? [] } ?? Self.gitHubPersonalRepos
+            return .ok(["data": .array(repos.map { repo in
+                ["owner": .string(owner), "name": .string(repo.name), "full_name": .string("\(owner)/\(repo.name)"),
+                 "private": .bool(repo.isPrivate), "has_issues": .bool(repo.hasIssues)]
+            })])
+        default:
+            return nil
+        }
     }
 
     static func split(_ text: String, limit: Int) -> [String] {
