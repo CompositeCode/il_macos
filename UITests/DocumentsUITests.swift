@@ -45,8 +45,7 @@ final class DocumentsUITests: XCTestCase {
         if !app.element("doc-markdown-source").exists { app.element("doc-toggle-preview").click() }
         let source = app.element("doc-markdown-source")
         XCTAssertTrue(source.waitForExistence(timeout: 5))
-        return source.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "
-") + (source.value as? String ?? "")
+        return source.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n") + (source.value as? String ?? "")
     }
 
     private func waitForSource(_ app: XCUIApplication, contains text: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -64,8 +63,7 @@ final class DocumentsUITests: XCTestCase {
         let editor = app.element("doc-editor")
         editor.click()
         editor.typeKey(.downArrow, modifierFlags: .command)
-        editor.typeText("
-important")
+        editor.typeText("\nimportant")
         editor.typeKey(.leftArrow, modifierFlags: [.shift, .option])
         app.element("format-bold").click()
         XCTAssertEqual(app.element("format-bold").value as? String, "On", "the toolbar shows the active mark")
@@ -79,19 +77,13 @@ important")
         let editor = app.element("doc-editor")
         editor.click()
         editor.typeKey(.downArrow, modifierFlags: .command)
-        editor.typeText("
-## Parts
-- the mill
-
-[ ] build it
-
-/doc welcome")
+        editor.typeText("\n## Parts\n- the mill\n\n[ ] build it\n\n/doc welcome")
         XCTAssertTrue(app.element("slash-menu").waitForExistence(timeout: 5))
         editor.typeKey(.return, modifierFlags: [])
         waitForSource(app, contains: "## Parts")
         waitForSource(app, contains: "- the mill")
         waitForSource(app, contains: "- [ ] build it")
-        waitForSource(app, contains: ""il-embed")")
+        waitForSource(app, contains: "\"il-embed\")")
     }
 
     func testLinkSheetAddsAndRemovesALink() {
@@ -100,21 +92,19 @@ important")
         let editor = app.element("doc-editor")
         editor.click()
         editor.typeKey(.downArrow, modifierFlags: .command)
-        editor.typeText("
-help")
+        editor.typeText("\nhelp")
         editor.typeKey(.leftArrow, modifierFlags: [.shift, .option])
         editor.typeKey("k", modifierFlags: .command)
         let url = app.textFields["link-url"]
         XCTAssertTrue(url.waitForExistence(timeout: 5))
-        url.typeText("interlinedlist.com/help")
+        url.typeText("interlinedlist.com/help\r")
         waitForSource(app, contains: "[help](https://interlinedlist.com/help)")
         editor.click()
         editor.typeKey(.leftArrow, modifierFlags: [])
         editor.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(app.buttons["link-remove"].waitForExistence(timeout: 5))
         app.buttons["link-remove"].click()
-        waitForSource(app, contains: "
-help")
+        waitForSource(app, contains: "\nhelp")
     }
 
     func testSendSelectionBubble() {
