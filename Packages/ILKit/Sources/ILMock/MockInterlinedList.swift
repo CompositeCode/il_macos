@@ -12,6 +12,7 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
     let state = MockState()
     let misc = MockMiscStore()
     let account = MockAccountStore()
+    let docs = MockDocumentStore()
     public let realtime = MockRealtime()
 
     public init() {}
@@ -79,12 +80,21 @@ public final class MockInterlinedList: ClientTransport, @unchecked Sendable {
         )
         let segments = (components?.path ?? path).split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
         let bearer = request.headerFields[.authorization]?.replacingOccurrences(of: "Bearer ", with: "")
+        let headers = Dictionary(request.headerFields.map { ($0.name.canonicalName.lowercased(), $0.value) },
+                                 uniquingKeysWith: { _, last in last })
         let call = MockCall(operationID: operationID, method: request.method, segments: segments,
-                            query: query, body: json, bearer: bearer)
+                            query: query, body: json, bearer: bearer, headers: headers)
         let reply = state.lock.withLock { handle(call) }
         for event in reply.events { realtime.emit(channel: event.channel, type: event.type, data: event.data) }
 
         var response = HTTPResponse(status: .init(code: reply.status))
+        for (name, value) in reply.headers {
+            if let field = HTTPField.Name(name) { response.headerFields[field] = value }
+        }
+        if let text = reply.text {
+            response.headerFields[.contentType] = reply.contentType
+            return (response, HTTPBody(Data(text.utf8)))
+        }
         guard let payload = reply.body else { return (response, nil) }
         response.headerFields[.contentType] = "application/json"
         return (response, HTTPBody(Data(payload.jsonString().utf8)))
@@ -98,6 +108,8 @@ struct MockCall {
     var query: [String: String]
     var body: JSONValue?
     var bearer: String?
+    /// Request headers, lower-cased names.
+    var headers: [String: String] = [:]
 
     /// The path segment after `name` (for example the id after `messages`).
     func segment(after name: String) -> String? {
@@ -113,6 +125,10 @@ struct MockReply {
     var status: Int
     var body: JSONValue?
     var events: [(channel: String, type: String, data: JSONValue)] = []
+    var headers: [String: String] = [:]
+    /// A non-JSON body (for example a Markdown export) with its content type.
+    var text: String?
+    var contentType = "application/json"
 
     static func ok(_ body: JSONValue) -> MockReply { MockReply(status: 200, body: body) }
     static func created(_ body: JSONValue) -> MockReply { MockReply(status: 201, body: body) }
