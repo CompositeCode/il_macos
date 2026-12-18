@@ -393,16 +393,20 @@ extension MockInterlinedList {
 
     // MARK: - Sharing (documents and doc-folders)
 
-    private func sharing(_ call: MockCall, me: String) -> MockReply? {
+    /// Sharing sub-resources of documents, doc folders, lists and list folders.
+    func sharing(_ call: MockCall, me: String) -> MockReply? {
         let isFolder = call.segments[1] == "doc-folders"
-        let type = isFolder ? "doc_folder" : "document"
+        var type = isFolder ? "doc_folder" : "document"
         // Only the sharing sub-resources; `/state`, `/updates` and the rest belong to other handlers.
         guard call.segments.count > 3, ["access", "grants", "invites", "links", "watch"].contains(call.segments[3]),
               let id = call.segment(after: call.segments[1]) else { return nil }
         let myRole: String
         let owner: String
         let visibility: String
-        if isFolder {
+        if call.segments[1] == "lists" || call.segments[1] == "list-folders" {
+            guard let resource = listShareResource(call.segments[1], id, me: me) else { return .notFound }
+            (type, myRole, owner, visibility) = resource
+        } else if isFolder {
             guard let folder = docs.folders[id] else { return .notFound }
             myRole = folderRole(me, id)
             owner = folder.owner

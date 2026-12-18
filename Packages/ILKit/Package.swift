@@ -63,6 +63,7 @@ let package = Package(
         ),
         .testTarget(name: "ILCoreTests", dependencies: ["ILCore", "ILMock", "ILDesign"]),
         .testTarget(name: "ILGridTests", dependencies: ["ILGrid", "ILCore"]),
+        .testTarget(name: "ILListsFeatureTests", dependencies: ["ILListsFeature", "ILGrid", "ILCore", "ILMock"]),
     ]
 )
 

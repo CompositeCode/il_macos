@@ -8,6 +8,7 @@ protocol GridTableKeyboardHandler: AnyObject {
     func gridMoveSelectedRows(_ direction: GridMoveDirection)
     func gridCopy()
     func gridPaste()
+    func gridDeleteSelectedRows()
 }
 
 /// `NSTableView` with a spreadsheet keyboard model on top of row selection:
@@ -20,11 +21,14 @@ final class GridTableView: NSTableView {
     private enum Key {
         static let tab: UInt16 = 48, returnKey: UInt16 = 36, enter: UInt16 = 76, space: UInt16 = 49
         static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+        static let delete: UInt16 = 51, forwardDelete: UInt16 = 117
     }
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch event.keyCode {
+        case Key.delete where modifiers.contains(.command), Key.forwardDelete where modifiers.contains(.command):
+            keyboardHandler?.gridDeleteSelectedRows()
         case Key.up where modifiers.contains(.option):
             keyboardHandler?.gridMoveSelectedRows(.up)
         case Key.down where modifiers.contains(.option):

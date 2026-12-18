@@ -12,6 +12,25 @@ enum RequestBodyPatch {
     @TaskLocal static var fields: [String: JSONValue]?
 }
 
+/// The raw JSON of responses, for keys the generated types drop on decode (a field's `visibility`,
+/// a view's `config.filter`: both an anyOf with null).
+final class RawResponseCapture: @unchecked Sendable {
+    @TaskLocal static var current: RawResponseCapture?
+    private let lock = NSLock()
+    private var bodies: [JSONValue] = []
+
+    func append(_ value: JSONValue) { lock.withLock { bodies.append(value) } }
+    /// The last captured JSON response body.
+    var last: JSONValue? { lock.withLock { bodies.last } }
+}
+
+/// Runs `work` and also returns the raw JSON body of the (last) response it received.
+func withRawResponse<T>(isolation: isolated (any Actor)? = #isolation, _ work: () async throws -> T) async throws -> (T, JSONValue?) {
+    let capture = RawResponseCapture()
+    let result = try await RawResponseCapture.$current.withValue(capture, operation: work, isolation: isolation)
+    return (result, capture.last)
+}
+
 /// Runs `work` with `fields` merged into the JSON body of the request it sends.
 func withBodyPatch<T>(_ fields: [String: JSONValue], isolation: isolated (any Actor)? = #isolation,
                       _ work: () async throws -> T) async throws -> T {
@@ -47,6 +66,12 @@ public struct ContractShimMiddleware: ClientMiddleware {
             request.headerFields[.ifMatch] = decoded
         }
         var (response, responseBody) = try await next(request, body, baseURL)
+        if let capture = RawResponseCapture.current, let received = responseBody,
+           response.headerFields[.contentType]?.contains("json") ?? false {
+            let data = try await Data(collecting: received, upTo: 16 * 1_048_576)
+            if let value = try? JSONDecoder().decode(JSONValue.self, from: data) { capture.append(value) }
+            responseBody = HTTPBody(data)
+        }
         if operationID == "getDocumentsIdExport",
            let type = response.headerFields[.contentType], type.hasPrefix("text/html") {
             response.headerFields[.contentType] = "text/markdown; charset=utf-8"

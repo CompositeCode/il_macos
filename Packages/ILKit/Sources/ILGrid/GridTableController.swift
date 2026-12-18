@@ -8,17 +8,25 @@ public struct DataGridActions {
     public var paste: @MainActor (GridPastePlan) -> Void
     public var sortChanged: @MainActor (GridSort?) -> Void
     public var selectionChanged: @MainActor (IndexSet) -> Void
+    /// ⌘⌫ on selected rows.
+    public var deleteRows: @MainActor (_ rowIndexes: [Int]) -> Void
+    /// The keyboard cell cursor moved (row index and field key), for presence.
+    public var focusChanged: @MainActor (_ rowIndex: Int?, _ key: String?) -> Void
 
     public init(commit: @escaping @MainActor (Int, String, JSONValue) -> Void = { _, _, _ in },
                 move: @escaping @MainActor ([Int], GridMoveDirection) -> Void = { _, _ in },
                 paste: @escaping @MainActor (GridPastePlan) -> Void = { _ in },
                 sortChanged: @escaping @MainActor (GridSort?) -> Void = { _ in },
-                selectionChanged: @escaping @MainActor (IndexSet) -> Void = { _ in }) {
+                selectionChanged: @escaping @MainActor (IndexSet) -> Void = { _ in },
+                deleteRows: @escaping @MainActor ([Int]) -> Void = { _ in },
+                focusChanged: @escaping @MainActor (Int?, String?) -> Void = { _, _ in }) {
         self.commit = commit
         self.move = move
         self.paste = paste
         self.sortChanged = sortChanged
         self.selectionChanged = selectionChanged
+        self.deleteRows = deleteRows
+        self.focusChanged = focusChanged
     }
 }
 
@@ -68,6 +76,7 @@ public final class GridTableController: NSObject, NSTableViewDataSource, NSTable
         table.action = #selector(clicked)
         table.doubleAction = #selector(doubleClicked)
         table.setAccessibilityLabel("Rows")
+        table.setAccessibilityIdentifier("data-grid")
 
         scrollView.documentView = table
         scrollView.hasVerticalScroller = true
@@ -206,7 +215,25 @@ public final class GridTableController: NSObject, NSTableViewDataSource, NSTable
         let field = fieldForColumn(column)
         let rowValue = dataSource.row(at: row)
         return GridCellContent(value: rowValue?.data[field.key], field: field, isPlaceholder: rowValue == nil,
-                               isEditable: isEditable && rowValue != nil)
+                               isEditable: isEditable && rowValue != nil,
+                               presence: rowValue.flatMap { presence[$0.id]?[field.key] })
+    }
+
+    // MARK: Presence (other people's cell cursors)
+
+    /// Row ID → field key → a short label (initials) of who is there.
+    public private(set) var presence: [String: [String: String]] = [:]
+
+    /// Shows other people's cursors on the cells they're editing; refreshes only affected visible rows.
+    public func setPresence(_ markers: [String: [String: String]]) {
+        guard markers != presence else { return }
+        let changed = Set(markers.keys).union(presence.keys).filter { markers[$0] != presence[$0] }
+        presence = markers
+        let visible = table.rows(in: table.visibleRect)
+        guard visible.length > 0 else { return }
+        for row in visible.location..<(visible.location + visible.length) {
+            if let id = dataSource.row(at: row)?.id, changed.contains(id) { refreshRow(row) }
+        }
     }
 
     private func fieldForColumn(_ column: Int) -> GridField {
@@ -273,9 +300,15 @@ public final class GridTableController: NSObject, NSTableViewDataSource, NSTable
             (table.view(atColumn: old.column, row: old.row, makeIfNecessary: false) as? GridCellView)?.isCellFocused = false
         }
         let row = table.selectedRow
-        guard row >= 0, focusedColumn < table.numberOfColumns else { focusedCell = nil; return }
+        guard row >= 0, focusedColumn < table.numberOfColumns else {
+            if focusedCell != nil { actions.focusChanged(nil, nil) }
+            focusedCell = nil
+            return
+        }
         (table.view(atColumn: focusedColumn, row: row, makeIfNecessary: false) as? GridCellView)?.isCellFocused = true
+        let moved = focusedCell.map { $0.row != row || $0.column != focusedColumn } ?? true
         focusedCell = (row, focusedColumn)
+        if moved { actions.focusChanged(row, fieldForColumn(focusedColumn).key) }
     }
 
     // MARK: GridTableKeyboardHandler
@@ -312,6 +345,12 @@ public final class GridTableController: NSObject, NSTableViewDataSource, NSTable
         let shifted = IndexSet(rows.map { direction == .up ? $0 - 1 : $0 + 1 })
         table.selectRowIndexes(shifted, byExtendingSelection: false)
         table.scrollRowToVisible(direction == .up ? shifted.first ?? 0 : shifted.last ?? 0)
+    }
+
+    func gridDeleteSelectedRows() {
+        let rows = Array(table.selectedRowIndexes)
+        guard isEditable, !rows.isEmpty, editing == nil else { NSSound.beep(); return }
+        actions.deleteRows(rows)
     }
 
     func gridCopy() {

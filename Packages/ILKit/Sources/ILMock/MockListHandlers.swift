@@ -20,6 +20,10 @@ final class MockListStore: @unchecked Sendable {
     var connections: [String: (from: String, to: String, label: String?)] = [:]
     var comments: [String: [(id: String, author: String, body: String, at: Date)]] = [:]
     var templates: [String: (name: String, owner: String, fields: [JSONValue], rows: [JSONValue])] = [:]
+    /// `"<user>>listID"` → default view ID (`PUT …/views/prefs`).
+    var defaultViews: [String: String] = [:]
+    /// Row ID → user IDs who added / edited it (contributors).
+    var contributions: [String: (added: String?, editors: [String])] = [:]
     var seeded = false
 }
 
@@ -79,13 +83,24 @@ extension MockInterlinedList {
     func handleLists(_ call: MockCall, me: String) -> MockReply? {
         seedLists()
         let listID = call.segment(after: "lists")
+        if call.segments.count > 3, call.segments[1] == "lists" || call.segments[1] == "list-folders",
+           ["access", "grants", "invites", "links", "watch"].contains(call.segments[3]) {
+            return sharing(call, me: me)
+        }
         switch call.operationID {
         case "getLists":
             let scope = call.query["scope"] ?? "mine"
             let q = call.query["q"]?.lowercased()
             let items = lists.lists.values.filter { list in
                 let mine = list.owner == me
-                let visible = scope == "trash" ? (mine && list.deleted) : (!list.deleted && (scope == "mine" ? mine : scope == "shared" ? !mine && list.visibility != "private" : true))
+                let role = listRole(list, me)
+                let visible: Bool = switch scope {
+                case "trash": mine && list.deleted
+                case "mine": !list.deleted && mine
+                case "shared": !list.deleted && !mine && grantRole(me, type: "list", id: list.id) != nil
+                case "watching": !list.deleted && docs.watches["\(me)>\(list.id)"] != nil
+                default: !list.deleted && role != "none"
+                }
                 return visible && (call.query["folder_id"] == nil || list.folderID == call.query["folder_id"]) && (q == nil || list.title.lowercased().contains(q!))
             }.sorted { $0.createdAt < $1.createdAt }.map { listJSON($0, me: me) }
             return .ok(state.page(items, cursor: call.query["cursor"], limit: 100))
@@ -99,6 +114,14 @@ extension MockInterlinedList {
                 fields = tpl.fields
                 rows = tpl.rows.map { ["data": $0] }
             }
+            // Stored fields carry every Field property the contract requires.
+            fields = fields.enumerated().map { offset, field in
+                guard case .object(var object) = field else { return field }
+                object["required"] = object["required"] ?? false
+                object["hidden"] = object["hidden"] ?? false
+                object["display_order"] = object["display_order"] ?? .number(Double(offset))
+                return .object(object)
+            }
             let id = addList(owner: me, title: call.string("title") ?? "Untitled", fields: fields,
                              folder: call.string("folder_id"), parent: call.string("parent_list_id"))
             lists.lists[id]?.description = call.string("description")
@@ -109,9 +132,11 @@ extension MockInterlinedList {
             return .created(listJSON(lists.lists[id]!, me: me))
         case "getListsId":
             guard let list = visibleList(listID, me) else { return .notFound }
-            return .ok(listJSON(list, me: me, expanded: true))
+            return .ok(listJSON(list, me: me, expanded: true, expand: Set((call.query["expand"] ?? "fields,my_role").split(separator: ",").map(String.init))))
         case "patchListsId":
-            guard let listID, lists.lists[listID]?.owner == me else { return .error(403, "forbidden", "Only managers can change this.") }
+            guard let listID, let current = lists.lists[listID], Self.rank(listRole(current, me)) >= Self.rank("manager") else {
+                return .error(403, "forbidden", "Only managers can change this.")
+            }
             for key in ["title", "description", "folder_id", "parent_list_id", "visibility"] {
                 guard let value = call.body?[key] else { continue }
                 switch key {
@@ -188,7 +213,14 @@ extension MockInterlinedList {
                 lists.lists[listID]?.fields[index] = .object(field)
                 lists.lists[listID]?.schemaVersion += 1
             }
-            return .ok(["field": .object(field), "failing_count": .number(Double(failing.count)), "failing_rows": .array(failing.map(JSONValue.string))])
+            let result: JSONValue = ["field": .object(field), "failing_count": .number(Double(failing.count)), "failing_rows": .array(failing.map(JSONValue.string))]
+            if call.query["dry_run"] == "true" {
+                guard case .object(var dry) = result else { return .ok(result) }
+                dry["dry_run"] = true
+                return .ok(.object(dry))
+            }
+            return MockReply.ok(result).with(event: "schema.changed", on: "list/\(listID)",
+                                             data: ["schema_version": .number(Double(lists.lists[listID]?.schemaVersion ?? 1)), "list_id": .string(listID)])
         case "deleteListsIdFieldsKey", "postListsIdFieldsKeyRestore":
             guard let listID, let key = call.segment(after: "fields"), let index = fieldIndex(listID, key) else { return .notFound }
             let archive = call.operationID.hasPrefix("delete")
@@ -196,7 +228,8 @@ extension MockInterlinedList {
             field["archived_at"] = archive ? state.iso(state.now) : nil
             lists.lists[listID]?.fields[index] = .object(field)
             lists.lists[listID]?.schemaVersion += 1
-            return archive ? .noContent : .ok(.object(field))
+            let event: JSONValue = ["schema_version": .number(Double(lists.lists[listID]?.schemaVersion ?? 1)), "list_id": .string(listID)]
+            return (archive ? MockReply.noContent : MockReply.ok(.object(field))).with(event: "schema.changed", on: "list/\(listID)", data: event)
         case "putListsIdFieldsOrder":
             guard let listID, let keys = call.body?["keys"]?.arrayValue?.compactMap(\.stringValue) else { return .notFound }
             var fields = lists.lists[listID]?.fields ?? []
@@ -213,7 +246,13 @@ extension MockInterlinedList {
         case "getListsIdRows":
             guard let list = visibleList(listID, me) else { return .notFound }
             var rows = lists.rows.values.filter { $0.listID == list.id && !$0.deleted }
+            if let viewID = call.query["view_id"], let filter = lists.views[viewID]?.config["filter"], !filter.isNull {
+                rows = rows.filter { Self.matches(filter, $0.data) }
+            }
             if let filterText = call.query["filter"], let filter = JSONValue.parse(filterText) { rows = rows.filter { Self.matches(filter, $0.data) } }
+            if let q = call.query["q"]?.lowercased(), !q.isEmpty {
+                rows = rows.filter { row in row.data.values.contains { RowItem(["data": ["v": $0]]).text("v").lowercased().contains(q) } }
+            }
             if let sort = call.query["sort"] {
                 let parts = sort.split(separator: ":").map(String.init)
                 let key = parts[0], desc = parts.count > 1 && parts[1] == "desc"
@@ -224,11 +263,19 @@ extension MockInterlinedList {
             } else {
                 rows.sort { $0.position < $1.position }
             }
-            guard case .object(var page) = state.page(rows.map(rowJSON), cursor: call.query["cursor"], limit: min(call.int("limit") ?? 100, 100)) else { return nil }
-            if case .object(var info) = page["page"] { info["total"] = .number(Double(rows.count)); page["page"] = .object(info) }
+            // Numbered pages: `offset` (≤ 10,000) unless a cursor is sent; `page.total` is capped at 10,000 (A-27).
+            if let offset = call.int("offset"), offset > Self.maxRowOffset {
+                return .error(422, "validation_failed", "offset must be 10000 or less.")
+            }
+            let start = call.query["cursor"] ?? call.query["offset"]
+            guard case .object(var page) = state.page(rows.map(rowJSON), cursor: start, limit: min(call.int("limit") ?? 100, 100)) else { return nil }
+            if call.query["include"]?.split(separator: ",").contains("total") ?? true, case .object(var info) = page["page"] {
+                info["total"] = .number(Double(min(rows.count, Self.totalCap)))
+                page["page"] = .object(info)
+            }
             return .ok(.object(page))
         case "getListsIdRowsRowId":
-            guard let rowID = call.segment(after: "rows"), let row = lists.rows[rowID] else { return .notFound }
+            guard let rowID = call.segment(after: "rows"), let row = lists.rows[rowID], row.listID == listID, !row.deleted else { return .notFound }
             return .ok(rowJSON(row))
         case "postListsIdRows":
             guard let listID, let list = visibleList(listID, me) else { return .notFound }
@@ -241,12 +288,26 @@ extension MockInterlinedList {
                 }
             }
             let id = addRow(listID, data)
+            lists.contributions[id] = (me, [])
             return .created(rowJSON(lists.rows[id]!)).with(event: "row.created", on: "list/\(listID)", data: ["row_id": .string(id), "version": 1])
         case "postListsIdRowsBatch":
             guard let listID, visibleList(listID, me) != nil else { return .notFound }
             let rows = call.body?["rows"]?.arrayValue ?? []
             guard rows.count <= 500 else { return .error(422, "validation_failed", "Up to 500 rows at a time.") }
+            // All or nothing: every row must have the required fields.
+            let required = (lists.lists[listID]?.fields ?? []).filter { $0["required"]?.boolValue == true && ($0["archived_at"]?.isNull ?? true) }
+            for (index, row) in rows.enumerated() {
+                let data = row["data"]?.objectValue ?? [:]
+                for field in required {
+                    let key = field["key"]?.stringValue ?? ""
+                    if data[key] == nil || data[key] == .null || data[key]?.stringValue == "" {
+                        return MockReply(status: 422, body: ["error": ["code": "validation_failed", "message": .string("Row \(index + 1): fill in the required fields."),
+                                                                       "details": ["fields": .object([key: "Required"]), "row": .number(Double(index))]]])
+                    }
+                }
+            }
             let ids = rows.map { addRow(listID, $0["data"]?.objectValue ?? [:]) }
+            for id in ids { lists.contributions[id] = (me, []) }
             return .created(["count": .number(Double(ids.count)), "data": .array(ids.compactMap { lists.rows[$0] }.map(rowJSON))])
                 .with(event: "row.created", on: "list/\(listID)", data: ["row_ids": .array(ids.map(JSONValue.string)), "count": .number(Double(ids.count))])
         case "patchListsIdRowsRowId":
@@ -263,22 +324,33 @@ extension MockInterlinedList {
                 }
             }
             row.history.append(row.data)
-            for (key, value) in changes { row.data[key] = value.isNull ? nil : value }
+            for (key, value) in changes { if value.isNull { row.data.removeValue(forKey: key) } else { row.data[key] = value } }
             row.version += 1
             row.updatedAt = state.tick()
             lists.rows[rowID] = row
-            return .ok(rowJSON(row)).with(event: "row.updated", on: "list/\(listID)", data: ["row_id": .string(rowID), "version": .number(Double(row.version))])
+            lists.contributions[rowID, default: (nil, [])].editors.append(me)
+            return .ok(rowJSON(row)).with(event: "row.updated", on: "list/\(listID)",
+                                          data: ["row_id": .string(rowID), "version": .number(Double(row.version)), "changed_keys": .array(changes.keys.sorted().map(JSONValue.string))])
         case "deleteListsIdRowsRowId":
-            guard let rowID = call.segment(after: "rows"), lists.rows[rowID] != nil else { return .notFound }
+            guard let listID, let rowID = call.segment(after: "rows"), let row = lists.rows[rowID], !row.deleted else { return .notFound }
             lists.rows[rowID]?.deleted = true
-            return .noContent
+            lists.rows[rowID]?.version += 1
+            return MockReply.noContent.with(event: "row.deleted", on: "list/\(listID)", data: ["row_id": .string(rowID), "version": .number(Double(row.version + 1))])
         case "postListsIdRowsBatchDelete":
-            for id in call.body?["row_ids"]?.arrayValue?.compactMap(\.stringValue) ?? [] { lists.rows[id]?.deleted = true }
-            return .ok(["count": .number(Double(call.body?["row_ids"]?.arrayValue?.count ?? 0))])
+            guard let listID else { return .notFound }
+            let ids = call.body?["row_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            guard ids.count <= 500 else { return .error(422, "validation_failed", "Up to 500 rows at a time.") }
+            // All or nothing: every row must exist in this list.
+            guard ids.allSatisfy({ lists.rows[$0]?.listID == listID && lists.rows[$0]?.deleted == false }) else { return .notFound }
+            for id in ids { lists.rows[id]?.deleted = true; lists.rows[id]?.version += 1 }
+            return MockReply.ok(["row_ids": .array(ids.map(JSONValue.string)), "count": .number(Double(ids.count))])
+                .with(event: "row.deleted", on: "list/\(listID)", data: ["row_ids": .array(ids.map(JSONValue.string)), "count": .number(Double(ids.count))])
         case "postListsIdRowsRowIdRestore":
-            guard let rowID = call.segment(after: "rows"), lists.rows[rowID] != nil else { return .notFound }
+            guard let listID, let rowID = call.segment(after: "rows"), lists.rows[rowID] != nil else { return .notFound }
             lists.rows[rowID]?.deleted = false
-            return .ok(rowJSON(lists.rows[rowID]!))
+            lists.rows[rowID]?.version += 1
+            return MockReply.ok(rowJSON(lists.rows[rowID]!))
+                .with(event: "row.created", on: "list/\(listID)", data: ["row_id": .string(rowID), "version": .number(Double(lists.rows[rowID]!.version))])
         case "putListsIdRowsRowIdPosition":
             guard let listID, let rowID = call.segment(after: "rows"), lists.rows[rowID] != nil else { return .notFound }
             let siblings = lists.rows.values.filter { $0.listID == listID && !$0.deleted && $0.id != rowID }.sorted { $0.position < $1.position }
@@ -307,7 +379,8 @@ extension MockInterlinedList {
             row.data = row.history[version - 1]
             row.version += 1
             lists.rows[rowID] = row
-            return .ok(rowJSON(row))
+            return MockReply.ok(rowJSON(row)).with(event: "row.updated", on: "list/\(call.segment(after: "lists") ?? "")",
+                                                   data: ["row_id": .string(rowID), "version": .number(Double(row.version))])
         case "getListsIdRowsRowIdComments":
             guard let rowID = call.segment(after: "rows") else { return .notFound }
             return .ok(["data": .array((lists.comments[rowID] ?? []).map { commentJSON($0) })])
@@ -316,6 +389,26 @@ extension MockInterlinedList {
             let comment = (id: state.ids.next("rc"), author: me, body: call.string("body") ?? "", at: state.tick())
             lists.comments[rowID, default: []].append(comment)
             return .created(commentJSON(comment))
+        case "patchListsIdRowsRowIdCommentsCommentId":
+            guard let rowID = call.segment(after: "rows"), let index = lists.comments[rowID]?.firstIndex(where: { $0.id == call.segment(after: "comments") }) else { return .notFound }
+            guard lists.comments[rowID]![index].author == me else { return .error(403, "forbidden", "You can only edit your own comments.") }
+            lists.comments[rowID]![index].body = call.string("body") ?? lists.comments[rowID]![index].body
+            return .ok(commentJSON(lists.comments[rowID]![index]))
+        case "getListsIdContributors":
+            guard let list = visibleList(listID, me) else { return .notFound }
+            var counts: [String: (edits: Int, added: Int)] = [:]
+            for row in lists.rows.values where row.listID == list.id {
+                guard let record = lists.contributions[row.id] else { continue }
+                if let adder = record.added { counts[adder, default: (0, 0)].added += 1; counts[adder, default: (0, 0)].edits += 1 }
+                for editor in record.editors { counts[editor, default: (0, 0)].edits += 1 }
+            }
+            let items: [JSONValue] = counts.sorted { $0.value.edits > $1.value.edits }.map { id, count in
+                let user = state.users[id]
+                return ["id": .string(id), "handle": .optional(user?.handle), "display_name": .optional(user?.displayName), "avatar_url": nil,
+                        "inactive": false, "edits": .number(Double(count.edits)), "added": .number(Double(count.added)),
+                        "edited": .number(Double(count.edits - count.added)), "last_contributed_at": state.iso(state.now)]
+            }
+            return .ok(["data": .array(items), "total": .number(Double(items.count))])
         case "deleteListsIdRowsRowIdCommentsCommentId":
             guard let rowID = call.segment(after: "rows") else { return .notFound }
             lists.comments[rowID]?.removeAll { $0.id == call.segment(after: "comments") }
@@ -325,7 +418,7 @@ extension MockInterlinedList {
         case "getListsIdViews":
             guard let listID else { return .notFound }
             let items = lists.views.values.filter { $0.listID == listID && ($0.scope == "shared" || $0.owner == me) }.sorted { $0.id < $1.id }
-            let defaultView = items.first(where: \.isDefault)?.id
+            let defaultView = lists.defaultViews["\(me)>\(listID)"] ?? items.first(where: \.isDefault)?.id
             return .ok(["data": .array(items.map(viewJSON)), "prefs": ["last_view_id": nil, "default_view_id": .optional(defaultView)]])
         case "postListsIdViews":
             guard let listID else { return .notFound }
@@ -338,33 +431,57 @@ extension MockInterlinedList {
             if let name = call.string("name") { lists.views[viewID]?.name = name }
             if let kind = call.string("kind") { lists.views[viewID]?.kind = kind }
             if let config = call.body?["config"] { lists.views[viewID]?.config = config }
-            if let isDefault = call.body?["is_default"]?.boolValue { lists.views[viewID]?.isDefault = isDefault }
-            return .ok(viewJSON(lists.views[viewID]!))
+            if let isDefault = call.body?["is_default"]?.boolValue {
+                if isDefault, let list = lists.views[viewID]?.listID {
+                    for key in lists.views.keys where lists.views[key]?.listID == list { lists.views[key]?.isDefault = false }
+                }
+                lists.views[viewID]?.isDefault = isDefault
+            }
+            return MockReply.ok(viewJSON(lists.views[viewID]!)).with(event: "view.changed", on: "list/\(listID ?? "")", data: ["view_id": .string(viewID)])
         case "deleteListsIdViewsViewId":
-            lists.views[call.segment(after: "views") ?? ""] = nil
-            return .noContent
+            let viewID = call.segment(after: "views") ?? ""
+            lists.views[viewID] = nil
+            return MockReply.noContent.with(event: "view.changed", on: "list/\(listID ?? "")", data: ["view_id": .string(viewID)])
         case "postListsIdViewsViewIdFork":
             guard let viewID = call.segment(after: "views"), let source = lists.views[viewID] else { return .notFound }
             let id = state.ids.next("lv")
             lists.views[id] = .init(id: id, listID: source.listID, name: "\(source.name) (mine)", kind: source.kind, scope: "personal", owner: me, config: source.config)
             return .created(viewJSON(lists.views[id]!))
         case "putListsIdViewsPrefs":
+            guard let listID else { return .notFound }
+            if let viewID = call.string("default_view_id") { lists.defaultViews["\(me)>\(listID)"] = viewID }
             return .noContent
 
         // Folders, connections, graph, import/export, GitHub
         case "getListFolders":
             return .ok(["data": .array(lists.folders.filter { $0.value.owner == me }.keys.sorted().map(folderJSON))])
         case "postListFolders":
+            let name = call.string("name") ?? ""
+            guard !name.isEmpty, name.count <= 80 else { return .error(422, "validation_failed", "Folder names are 1–80 characters.") }
+            guard !lists.folders.values.contains(where: { $0.parent == call.string("parent_id") && $0.name == name && $0.owner == me }) else {
+                return .error(422, "validation_failed", "There's already a folder with that name here.")
+            }
             let id = state.ids.next("lf")
             lists.folders[id] = (call.string("name") ?? "Folder", call.string("parent_id"), me)
             return .created(folderJSON(id))
         case "patchListFoldersId":
             guard let id = call.segment(after: "list-folders"), lists.folders[id] != nil else { return .notFound }
-            if let name = call.string("name") { lists.folders[id]?.name = name }
+            if let name = call.string("name") {
+                guard !name.isEmpty, name.count <= 80 else { return .error(422, "validation_failed", "Folder names are 1–80 characters.") }
+                let parent = lists.folders[id]?.parent
+                guard !lists.folders.contains(where: { $0.key != id && $0.value.parent == parent && $0.value.name == name && $0.value.owner == me }) else {
+                    return .error(422, "validation_failed", "There's already a folder with that name here.")
+                }
+                lists.folders[id]?.name = name
+            }
+            if let parent = call.body?["parent_id"] {
+                lists.folders[id]?.parent = parent.stringValue
+            }
             return .ok(folderJSON(id))
         case "deleteListFoldersId":
             guard let id = call.segment(after: "list-folders"), let folder = lists.folders[id] else { return .notFound }
             for key in lists.lists.keys where lists.lists[key]?.folderID == id { lists.lists[key]?.folderID = folder.parent }
+            for key in lists.folders.keys where lists.folders[key]?.parent == id { lists.folders[key]?.parent = folder.parent }
             lists.folders[id] = nil
             return .noContent
         case "getListConnections":
@@ -400,8 +517,10 @@ extension MockInterlinedList {
                 }
                 addRow(listID, data)
             }
-            return MockReply(status: 202, body: ["import_id": .string(state.ids.next("im")), "status": "queued"])
-                .with(event: "import.done", data: ["status": "done"])
+            let job = MockAccountStore.Job(id: state.ids.next("im"), status: "done", created: state.now, isExport: false)
+            account.jobs[me, default: []].append(job)
+            return MockReply(status: 202, body: ["import_id": .string(job.id), "status": "queued"])
+                .with(event: "import.done", data: ["import_id": .string(job.id), "status": "done"])
         case "getListsIdExport":
             guard let list = visibleList(listID, me) else { return .notFound }
             let keys = list.fields.compactMap { $0["key"]?.stringValue }
@@ -421,9 +540,35 @@ extension MockInterlinedList {
 
     // MARK: Helpers
 
+    static let maxRowOffset = 10_000
+    static let totalCap = 10_000
+
     private func visibleList(_ id: String?, _ me: String) -> MockListStore.List? {
         guard let id, let list = lists.lists[id], !list.deleted || list.owner == me else { return nil }
-        return list.owner == me || list.visibility != "private" ? list : nil
+        return listRole(list, me) == "none" ? nil : list
+    }
+
+    /// Owner, a grant on the list or its folder, or viewer of a non-private list.
+    func listRole(_ list: MockListStore.List, _ me: String) -> String {
+        if list.owner == me { return "owner" }
+        var best = "none"
+        for (type, id) in [("list", list.id), ("list_folder", list.folderID ?? "")] {
+            if let role = grantRole(me, type: type, id: id), Self.rank(role) > Self.rank(best) { best = role }
+        }
+        if best == "none", list.visibility != "private" { best = "viewer" }
+        return best
+    }
+
+    /// Sharing for `lists` and `list-folders`: (resource type, my role, owner, visibility).
+    func listShareResource(_ kind: String, _ id: String, me: String) -> (String, String, String, String)? {
+        seedLists()
+        if kind == "lists" {
+            guard let list = lists.lists[id], !list.deleted else { return nil }
+            return ("list", listRole(list, me), list.owner, list.visibility)
+        }
+        guard let folder = lists.folders[id] else { return nil }
+        let role = folder.owner == me ? "owner" : (grantRole(me, type: "list_folder", id: id) ?? "none")
+        return ("list_folder", role, folder.owner, "private")
     }
 
     private func ownedCount(_ me: String) -> Int { lists.lists.values.filter { $0.owner == me && !$0.deleted }.count }
@@ -472,7 +617,7 @@ extension MockInterlinedList {
         }
     }
 
-    private func listJSON(_ list: MockListStore.List, me: String, expanded: Bool = false) -> JSONValue {
+    private func listJSON(_ list: MockListStore.List, me: String, expanded: Bool = false, expand: Set<String> = ["fields", "my_role"]) -> JSONValue {
         var json: [String: JSONValue] = [
             "id": .string(list.id), "title": .string(list.title), "description": .optional(list.description),
             "folder_id": .optional(list.folderID), "parent_list_id": .optional(list.parentID), "visibility": .string(list.visibility),
@@ -481,9 +626,28 @@ extension MockInterlinedList {
             "route": .string("/lists/\(list.id)"), "owner_id": .string(list.owner), "org_id": nil, "collaborative": false,
             "searchable_rows": false, "created_at": state.iso(list.createdAt), "updated_at": state.iso(list.createdAt),
         ]
+        if list.deleted { json["deleted_at"] = state.iso(list.createdAt) }
+        json["my_role"] = .string(listRole(list, me))
         if expanded {
-            json["fields"] = .array(list.fields.filter { $0["archived_at"]?.isNull ?? true })
-            json["my_role"] = .string(list.owner == me ? "owner" : "viewer")
+            if expand.contains("fields") { json["fields"] = .array(list.fields.filter { $0["archived_at"]?.isNull ?? true }) }
+            if expand.contains("views") {
+                json["views"] = .array(lists.views.values.filter { $0.listID == list.id && ($0.scope == "shared" || $0.owner == me) }
+                    .sorted { $0.id < $1.id }.map(viewJSON))
+            }
+            if expand.contains("watching") { json["watching"] = .bool(docs.watches["\(me)>\(list.id)"] != nil) }
+            if expand.contains("owner") {
+                let owner = state.users[list.owner]
+                json["owner"] = ["id": .string(list.owner), "handle": .optional(owner?.handle), "display_name": .optional(owner?.displayName), "avatar_url": nil]
+            }
+            if expand.contains("breadcrumbs") {
+                var crumbs: [JSONValue] = []
+                var parent = list.parentID
+                while let id = parent, let ancestor = lists.lists[id], crumbs.count < 16 {
+                    if listRole(ancestor, me) != "none" { crumbs.insert(["id": .string(id), "title": .string(ancestor.title)], at: 0) }
+                    parent = ancestor.parentID
+                }
+                json["breadcrumbs"] = .array(crumbs)
+            }
         }
         return .object(json)
     }
@@ -502,8 +666,9 @@ extension MockInterlinedList {
 
     private func folderJSON(_ id: String) -> JSONValue {
         let folder = lists.folders[id]
+        let count = lists.lists.values.filter { $0.folderID == id && !$0.deleted }.count
         return ["id": .string(id), "name": .string(folder?.name ?? ""), "parent_id": .optional(folder?.parent), "owner_id": .string(folder?.owner ?? ""),
-                "position": nil, "created_at": nil, "updated_at": nil]
+                "position": nil, "created_at": nil, "updated_at": nil, "list_count": .number(Double(count))]
     }
 
     private func connectionJSON(_ id: String) -> JSONValue {

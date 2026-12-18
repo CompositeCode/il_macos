@@ -8,6 +8,8 @@ struct GridCellContent {
     var field: GridField
     var isPlaceholder: Bool
     var isEditable: Bool
+    /// Initials of someone else whose cell cursor is here (realtime presence).
+    var presence: String? = nil
 }
 
 @MainActor
@@ -94,6 +96,16 @@ class GridCellView: NSTableCellView {
         NSColor.separatorColor.setFill()
         NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
         NSRect(x: 0, y: isFlipped ? bounds.maxY - 1 : 0, width: bounds.width, height: 1).fill()
+        if let presence = content.presence {
+            NSColor.systemOrange.setStroke()
+            let outline = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+            outline.lineWidth = 2
+            outline.stroke()
+            let badge = NSRect(x: bounds.maxX - 18, y: isFlipped ? 1 : bounds.maxY - 11, width: 17, height: 10)
+            NSColor.systemOrange.setFill()
+            NSBezierPath(roundedRect: badge, xRadius: 2, yRadius: 2).fill()
+            Self.drawText(String(presence.prefix(2)), in: badge, color: .white, alignment: .center, font: .systemFont(ofSize: 7, weight: .bold))
+        }
         if isCellFocused {
             NSColor.keyboardFocusIndicatorColor.setStroke()
             let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 2, yRadius: 2)

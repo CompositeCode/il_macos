@@ -172,7 +172,7 @@ extension MockInterlinedList {
 
     static func rank(_ role: String) -> Int { roleOrder.firstIndex(of: role) ?? 0 }
 
-    private func grantRole(_ user: String, type: String, id: String) -> String? {
+    func grantRole(_ user: String, type: String, id: String) -> String? {
         docs.grants.filter { grant in
             grant.resourceType == type && grant.resourceID == id &&
                 (grant.principalType == "user" ? grant.principalID == user : state.orgMembers[grant.principalID]?[user] == "active")
