@@ -84,6 +84,7 @@ final class LiveEditingBackend: DocumentEditingBackend {
         guard let bridge = collaboration.bridge else { return }
         document = collaboration.sync.metadata
         bridge.textView.setAccessibilityIdentifier("doc-editor")
+        bridge.embeds = SessionEmbedProvider(session: session, open: openRoute)
         liveFormatter.bridge = bridge
         collaboration.onDocumentChange = { [weak self] in self?.scheduleRefresh() }
         refreshText()

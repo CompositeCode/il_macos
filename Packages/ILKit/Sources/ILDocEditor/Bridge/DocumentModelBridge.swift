@@ -46,6 +46,10 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     public var storedMarks: [PMMark]?
     /// Selection changes as relative positions, for awareness.
     public var onSelectionChange: ((_ anchor: TextPosition?, _ head: TextPosition?) -> Void)?
+    /// Loads, searches and opens embeds (live cards, slash commands, paste a link).
+    public var embeds: EmbedProvider?
+    /// Decides what a pasted InterlinedList link becomes (default: a menu at the caret).
+    public var linkPasteChooser: ((DocumentModelBridge, String) -> LinkPasteChoice)?
     /// The host's selection hook (toolbar state, comment quotes, Send selection…).
     public var onSelectionChanged: (() -> Void)?
     /// ⌘K or the toolbar's link button: the host asks for a URL and calls `setLink`.
@@ -605,7 +609,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     /// Paste and drops of plain text.
     public func paste(_ text: String) {
-        structuralReplace(selectedRange, with: text)
+        pasteText(text)
     }
 
     // MARK: Formatting commands (toolbar, Format menu)

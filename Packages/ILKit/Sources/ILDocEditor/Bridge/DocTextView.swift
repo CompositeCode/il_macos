@@ -108,16 +108,95 @@ public final class DocTextView: NSTextView {
         super.deleteForward(sender)
     }
 
-    // MARK: Paste and drop
+    // MARK: Copy, paste and drop
+
+    public override func paste(_ sender: Any?) {
+        guard let bridge else { return super.paste(sender) }
+        bridge.paste(from: .general)
+    }
+
+    /// Paste and Match Style (⌥⇧⌘V): plain text, keeping the structure rules.
+    public override func pasteAsPlainText(_ sender: Any?) {
+        guard let bridge else { return super.pasteAsPlainText(sender) }
+        bridge.paste(from: .general, plain: true)
+    }
+
+    public override func pasteAsRichText(_ sender: Any?) { paste(sender) }
 
     public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        // Rich paste (HTML → nodes) is Phase 3 work; plain text keeps the structure rules.
-        guard let bridge, let string = pboard.string(forType: .string) else { return super.readSelection(from: pboard, type: type) }
-        bridge.paste(string)
+        guard let bridge else { return super.readSelection(from: pboard, type: type) }
+        bridge.paste(from: pboard)
         return true
     }
 
-    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.ilDocSlice, .html, .rtf, .string, .URL] }
+
+    public override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let bridge else { return super.writeSelection(to: pboard, types: types) }
+        return bridge.writeSelection(to: pboard)
+    }
+
+    public override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.ilDocSlice, .html, .string] }
+
+    public override func copy(_ sender: Any?) {
+        guard let bridge else { return super.copy(sender) }
+        bridge.writeSelection(to: .general)
+    }
+
+    public override func cut(_ sender: Any?) {
+        guard let bridge, !bridge.document.isReadOnly, bridge.writeSelection(to: .general) else { return }
+        bridge.structuralReplace(selectedRange(), with: "")
+    }
+
+    // MARK: Dragging blocks
+
+    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + [Self.blockDragType, .ilDocSlice]
+    }
+
+    public override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        if session.draggingPasteboard.availableType(from: [Self.blockDragType]) != nil { return context == .withinApplication ? .move : [] }
+        // Dragging selected text inside the app copies it: the move half (deleting the source
+        // through the text system's offsets) would bypass the tree. Blocks move with the grip.
+        return context == .withinApplication ? .copy : super.draggingSession(session, sourceOperationMaskFor: context)
+    }
+
+    public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let operation = super.draggingUpdated(sender)
+        if sender.draggingPasteboard.availableType(from: [Self.blockDragType]) != nil {
+            return (sender.draggingSource as AnyObject?) === self ? .move : []
+        }
+        return operation
+    }
+
+    public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let value = sender.draggingPasteboard.string(forType: Self.blockDragType), let from = Int(value) {
+            guard (sender.draggingSource as AnyObject?) === self else { return false }
+            let point = convert(sender.draggingLocation, from: nil)
+            return handleBlockDrop(from: from, characterIndex: characterIndexForInsertion(at: point))
+        }
+        return super.performDragOperation(sender)
+    }
+
+    // MARK: The block grip follows the pointer
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.userInfo?["il.blockHandle"] != nil { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: ["il.blockHandle": true]))
+    }
+
+    public override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        updateBlockHandle(at: convert(event.locationInWindow, from: nil))
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        if !blockHandle.frame.insetBy(dx: -4, dy: -4).contains(point) { blockHandle.isHidden = true }
+    }
 
     // MARK: Undo (yrs UndoManager, local origin only)
 
