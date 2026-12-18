@@ -42,7 +42,7 @@ targets:
         CFBundleName: InterlinedList
         LSApplicationCategoryType: public.app-category.social-networking
         LSMinimumSystemVersion: "15.0"
-        NSHumanReadableCopyright: "© 2026 Composite Code LLC"
+        NSHumanReadableCopyright: "© 2026 Substratal Apps LLC"
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.interlinedlist.macos
