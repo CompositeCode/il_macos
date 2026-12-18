@@ -1166,8 +1166,26 @@ The core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlin
 | A-17 | Typed proxied bodies; `device_label` stored and shown | #531, #532 | **Done** | — |
 | A-18 | Does the Markdown conversion keep `ilEmbed` (`[label](url "il-embed")`)? `doc-schema.json` doesn't list it as kept or lossy | — (new) | Ask the core team | Phase 3 |
 | A-19 | `doc_append` switch for Send to… into documents | server switch | Ask whether it's on | Phase 5 |
+| A-20 | A public way to read the current Terms of Service version before sign-up (sign-up requires `accepted_terms_version`; `GET /v1/me` needs a session). The app ships the version in effect at build time and relies on `needs_terms_acceptance` afterwards | — (new, found in Phase 0) | Open | Phase 0 (workaround in place) |
+| A-21 | DM report reasons: `POST /v1/dm/conversations/{id}/report` reuses the message reasons (spam, harassment, misinformation, inappropriate, illegal, other), but the help lists Spam, Harassment or bullying, Hateful conduct, Illegal content, Something else. The app maps "Hateful conduct" to `inappropriate` | — (new, found in Phase 2) | Open | Phase 2 (mapped) |
+| A-22 | No `GET /v1/dm/messages/{id}`: `dm.message.updated`, `dm.message.deleted` and `dm.reaction` carry only an ID, so an edit to an older message refreshes only when it scrolls back into the loaded page | — (new, found in Phase 2) | Open | Phase 2 |
+| A-23 | Member blog listings (`GET /v1/users/{id}/blog`) return `DocumentMeta` without `author`; the app fills it from the person requested | — (found in Phase 6) | Worked around | — |
 
 Also now available but not used by decision: native linking for Bluesky, X, GitHub, LinkedIn and Mastodon (#539; D-6 keeps account management on the website). `GET /v1/ai/generations/{id}` (#537) is used as the AI fallback when realtime is down.
+
+### 17.7 Implementation status (2026-12-17)
+
+| Phase | Status | Tests |
+|---|---|---|
+| 0 Foundations | Built: generated client (vendored contract, `$defs` preprocessing), auth with single-flight refresh, error mapping, lenient ISO 8601 dates, AppSync Events realtime, accounts (up to 5), terms gate, link router, in-process mock API, app target, CI | Package flow tests; auth UI tests |
+| 1 Messages, People, Notifications | Built: timelines incl. Org tab, composer (media, alt text, cross-post targets with split preview, AI writing assistant, schedule, CW, extra tags, org visibility, threads), message actions, threads, drafts, scheduled, bookmarks, tags, search, profiles, follow requests, Explore, inbox, Preferences, Privacy & Safety | Flow tests; UI tests written |
+| 2 Direct messages | Built (images in DMs pending) | Flow tests; UI tests written |
+| 3 Documents and Blog | Blog reader built; Documents in progress; editing engine waits on spike S-1 | — |
+| 4 Lists | Waits on spike S-2 | — |
+| 5 Send to…, AI series, Organizations | Organizations built | Flow tests; UI tests written |
+| 6 Settings | Built: all nine sections, step-up | Flow tests; UI tests written |
+
+UI tests compile but haven't run on the development Mac yet: macOS needs Developer Mode and Automation Mode enabled once (README).
 
 Open questions and pending decisions are tracked in [`decisions.md`](decisions.md). The core team's consolidated gap list is [InterlinedList_API_Feature_Gaps.md](https://github.com/CompositeCode/interlinedlist_v2/blob/main/InterlinedList_API_Feature_Gaps.md).
 
