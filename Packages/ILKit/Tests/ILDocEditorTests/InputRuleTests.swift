@@ -44,6 +44,18 @@ struct InputRuleTests {
         e.checkConsistent()
     }
 
+    @Test func tripleReturnLeavesACodeBlock() throws {
+        let e = try Harness(doc(code("let x")))
+        e.caret([0], 5)
+        e.enter()
+        e.enter()
+        #expect(e.tree == doc(code("let x\n\n")), "two Returns are newlines in the code")
+        e.enter()
+        #expect(e.tree == doc(code("let x"), p("")), "the third leaves the block, as on the website")
+        #expect(e.caretPosition == TextPosition(block: [1], offset: 0))
+        e.checkConsistent()
+    }
+
     @Test func shortcutsDontFireWhereTheWebsiteWouldnt() throws {
         let e = try Harness(doc(p("text"), ul(li(p(""))), code("")))
         e.caret([0], 4)
