@@ -54,6 +54,6 @@ let package = Package(
                 "ILDirectMessagesFeature", "ILDocumentsFeature", "ILListsFeature",
             ]
         ),
-        .testTarget(name: "ILCoreTests", dependencies: ["ILCore", "ILMock"]),
+        .testTarget(name: "ILCoreTests", dependencies: ["ILCore", "ILMock", "ILDesign"]),
     ]
 )

@@ -144,6 +144,7 @@ struct MainView: View {
         case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
         case .followRequests: FollowRequestsScreen(openProfile: { app.router.selection = .profile($0) })
         case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
+        case .blog(let mine): BlogScreen(mine: mine) { app.router.open(route: $0) }.id(mine)
         case .directMessages(let userID):
             DirectMessagesScreen(openProfile: { app.router.selection = .profile($0) }, badge: dmBadge, startConversationWith: userID)
                 .id(userID ?? "inbox")
@@ -217,6 +218,10 @@ struct Sidebar: View {
                 Label("Messages", systemImage: "bubble.left.and.bubble.right").tag(SidebarItem.directMessages(startWith: nil))
                     .badge(dmBadge.unread)
                     .accessibilityIdentifier("sidebar-messages-dm")
+            }
+            Section("Blog") {
+                Label("InterlinedList Blog", systemImage: "newspaper").tag(SidebarItem.blog(mine: false)).accessibilityIdentifier("sidebar-blog")
+                Label("My Blog", systemImage: "text.book.closed").tag(SidebarItem.blog(mine: true)).accessibilityIdentifier("sidebar-my-blog")
             }
             Section {
                 Label("Notifications", systemImage: "bell").tag(SidebarItem.notifications)

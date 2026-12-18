@@ -53,11 +53,15 @@ public struct SettingsRoot: View {
             if let session = accounts.active {
                 Group {
                     switch section ?? .preferences {
+                    case .profile: ProfileSettings()
+                    case .account: FullAccountSettings()
+                    case .subscription: SubscriptionSettings()
                     case .preferences: PreferencesSettings()
+                    case .notifications: NotificationSettings()
                     case .privacy: PrivacySettings()
-                    case .account: AccountSettings()
                     case .integrations: IntegrationsSettings()
-                    default: LaterSettings(section: section ?? .preferences)
+                    case .developer: DeveloperSettings()
+                    case .data: DataSettings()
                     }
                 }
                 .environment(session)
@@ -211,39 +215,6 @@ struct PrivacySettings: View {
     }
 }
 
-struct AccountSettings: View {
-    @Environment(AccountManager.self) private var accounts
-    @Environment(Session.self) private var session
-
-    var body: some View {
-        Form {
-            Section("Email") {
-                LabeledContent("Verified", value: session.me.emailVerified ? "Yes" : "Not yet")
-            }
-            Section("Accounts on this Mac (up to \(AccountManager.maxAccounts))") {
-                ForEach(accounts.accounts) { account in
-                    HStack {
-                        Text("\(account.displayName) @\(account.handle)")
-                        if account.id == session.id { Text("Current").font(.caption).foregroundStyle(.secondary) }
-                        Spacer()
-                        if account.id != session.id {
-                            Button("Switch") { Task { await accounts.switchTo(accountID: account.id) } }
-                        }
-                        Button("Sign Out") { Task { await accounts.signOut(accountID: account.id) } }
-                            .accessibilityIdentifier("sign-out-\(account.handle)")
-                    }
-                }
-            }
-            Section {
-                Text("Password, two-factor authentication, sessions and account deletion arrive in Phase 6.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .navigationTitle("Account")
-    }
-}
-
 /// Connected accounts are managed on the website (decision D-6).
 struct IntegrationsSettings: View {
     @Environment(\.openURL) private var openURL
@@ -257,20 +228,5 @@ struct IntegrationsSettings: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Integrations")
-    }
-}
-
-struct LaterSettings: View {
-    let section: SettingsSection
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        PlaceholderView(section.title, systemImage: section.systemImage,
-                        message: "This section is built in Phase 6. Until then, use it on the website.")
-            .toolbar {
-                Button("Open on the Website") {
-                    openURL(URL(string: "https://interlinedlist.com/settings/\(section.rawValue)")!)
-                }
-            }
     }
 }
