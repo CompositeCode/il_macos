@@ -85,9 +85,8 @@ jobs:
         working-directory: Packages/ILKit
         run: |
           test ! -e Vendor/CYrs.xcframework
-          swift package --manifest-cache none describe > /dev/null
-          swift build --build-tests
-          swift test --skip-build --filter "ILCoreTests"
+          swift build --manifest-cache none --build-tests
+          swift test --manifest-cache none --skip-build
 
   app:
     name: App build and end-to-end UI tests (mock API)

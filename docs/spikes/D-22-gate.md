@@ -13,7 +13,7 @@
 
 Date: 2026-12-17. Time spent: about one day. Branch: `d22-gate-textkit-yjs` (worktree `agent-abe1cd0e464ac8ce8`). Nothing in `ILDocumentsFeature` was changed.
 
-**Update 2026-12-18:** the owner decided D-22 (Yjs editing in 1.0). The document window now uses `ILDocEditor`, and most of the editor work in section 6 is built. Section 9 lists what was built, the tests, and what remains (about 10 engineer-weeks, down from 15). Sections 1–8 are the gate report as written.
+**Update 2026-12-18:** the owner decided D-22 (Yjs editing in 1.0). The document window now uses `ILDocEditor`, and most of the editor work in section 6 is built. Section 9 lists what was built, the tests, and what remains (about 10 engineer-weeks, down from 15). A second pass the same day (section 9.5) built tables to production, the persistent outbox, CI for the editor, the code block language picker, ordered-list start numbers, bridge hardening and drops onto documents; about 6 engineer-weeks remain (section 9.6). Sections 1–8 are the gate report as written.
 
 ---
 
@@ -196,6 +196,9 @@ Conditions, in the first two weeks of the Phase 3 editor work:
 8. **Embeds on the clipboard** (added 2026-12-18). The Mac copies an embed as `<div data-type="il-embed" data-url="…" data-label="…">` and reads it back. What HTML does the website's editor write for `ilEmbed` on copy (its `renderHTML`/`parseHTML`), so embeds survive copy and paste between the website and the Mac in both directions?
 9. **Live embed cards** (added 2026-12-18). Cards are loaded once when shown (message, list or document metadata). Is there a realtime channel a document viewer may subscribe to for changes to the embedded items (for example `message/{id}` or `list/{id}` events without being a member), or should cards refresh on open and on focus only?
 
+10. **Send to… at a drop point** (added 2026-12-18, A-47). `into.position` is `end` or `after_heading` (matched by text). A message, row or list dropped between two paragraphs lands after the heading above. Would the API accept a Yjs relative position (`{kind: "at", relative_position}`) so drops land exactly where they're dropped?
+11. **Code block languages** (added 2026-12-18, A-48). `codeBlock.language` is a free string. Which ids does the website's highlighter know? The Mac offers lowlight's `common` set and shows any other value as is.
+
 ## 9. Phase 3 editor work (2026-12-18)
 
 The owner decided D-22 on 2026-12-18. This pass switched the document window to the Yjs editor and built most of section 6. Branch: `worktree-agent-ae898d58d7f7a6198`.
@@ -236,7 +239,7 @@ Shell hooks (small and separate): `ILAppShell/DocumentCommands.swift` re-exports
 
 Performance (release, 2 MB document, `EditorPerformanceTests`): open 0.39 s, keystroke 1.2–1.3 ms, Return 6.2 ms, Backspace join 6.0 ms, **remote update 9.8 ms (was 38 ms)** for seven keystroke updates in one block, undo 36 ms. The undo measured reverts a Backspace join, which changes the root's children, so it still re-reads everything; undoing typing is scoped like a remote update.
 
-### 9.4 What remains
+### 9.4 What remained after the first pass (superseded by 9.6)
 
 | Work | Engineer-weeks |
 |---|---|
@@ -249,3 +252,52 @@ Performance (release, 2 MB document, `EditorPerformanceTests`): open 0.39 s, key
 | Accessibility pass with VoiceOver users and Accessibility Inspector; rich Writing Tools results (lists, tables) | 0.5 |
 | JS interop and fuzz in CI, running the UI tests (Automation Mode), bug fixing | 1.5 |
 | **Total remaining** | **about 10 weeks (8–12)** |
+
+### 9.5 Second pass (2026-12-18): what was built
+
+Everything in 9.4 that needs no human or core-team input. Branch: `worktree-agent-a23f41b89aefa6dd0`.
+
+| Area | Where | What it does |
+|---|---|---|
+| Merged cells and the grid | `Model/TableMap.swift`, `Model/Tables.swift` | `TableMap` places cells on the grid with `colspan`/`rowspan` as prosemirror-tables stores them (holes for ragged rows, overlong row spans clipped). Commands are rectangle arithmetic on placed cells, then the rows are rebuilt: a row or column inserted through a merged cell widens it; deleting one shrinks it (a merged cell starting in a deleted row moves down); `mergeCells` (content of every non-empty cell, `colwidth` per column), `splitCell`, `toggleHeaderRow`/`toggleHeaderColumn`, `clearCells`, `subTable`, `pasteCells` (grows the table), `setColumnWidth`. |
+| Column widths | `Table/TableGridView.swift` | `colwidth` (one entry per spanned column, 0 = unset) is applied when drawing; unset columns share what's left; everything scales down to fit the line. Dragging a column's right border shows a guide and writes `colwidth` on every cell in the column once, on release (`columnResizing` writes it the same way). **Reset Column Width** in the menu. |
+| Cell selection, copy, delete, paste | `TableAttachment.swift`, `TableGridView.swift`, `DocTextView` | Shift-click another cell, drag out of a cell into another, or Shift-arrows: a rectangle of cells (grown so no merged cell sticks out), drawn over the grid, which takes the keyboard. Copy writes the editor's slice (a table), HTML and tab-separated text; Cut and Delete/Backspace empty the cells; Paste (of copied cells, or tab-separated text from a spreadsheet) fills cells from the selection or the caret's cell, adding rows and columns as needed; Escape and plain arrows return to a cell. |
+| Find in cells | `Bridge/DocumentFinder.swift` | One `NSTextFinderClient` for ⌘F, Find Next/Previous, Use Selection for Find and Replace (All): a virtual string of the main buffer with each table's U+FFFC replaced by its cells' text in reading order, each piece a search boundary. A match in a cell makes that cell's editor (if it was static) and selects in it; Replace goes through the normal edit path of the view holding the match. |
+| Lazy cell editors | `TableAttachment`, `TableGridView` | Cells holding only textblocks are drawn as static text until clicked, focused by the keyboard, searched or edited in code; others (lists, images) get an editor up front. Measured heights are cached per cell; a change to one cell re-reads only that cell from Yjs, re-measures it and redraws it. Views skip notifications for paths they don't overlap (an edit in one cell no longer refreshes every other cell editor). |
+| Table menu and hover buttons | `TableGridView.swift` (`TableMenu`) | Right-click a cell (static or editing): Insert Row Above/Below, Insert Column Left/Right, Delete Row/Column, Merge Cells, Split Cell, Header Row, Header Column, Reset Column Width, Delete Table. Hovering the table shows **+** buttons below it (add a row) and to its right (add a column). |
+| Ragged tables (A-36 unanswered) | `Model/Normalizer.swift` | Kept as before: never padded on receipt; padded on the next local structure edit. Padding is now hole-aware (merged cells count on the grid) and clips row spans that run past the last row. |
+| Persistent outbox | `Sync/DocumentOutbox.swift`, `YjsDocumentSync` | Every local update is written (fsynced append) to `Application Support/<bundle>/DocumentOutbox/<account>/<document>.ilyjs` in the app's container before it's posted, with its client and clock range. Acknowledged entries leave the file. On open, entries the server's state vector already covers are skipped (a delete-only entry counts as known once the server has anything later from that client, since every post carries the whole delete set); the rest are applied before the editor shows and posted with the next batch under the earlier session's client. A record cut short by a crash is ignored. |
+| Not yet saved, close warning | `YjsDocumentSync.Status.offline`, `LiveEditingBackend`, `ILDesign/WindowCloseGuard.swift`, `DocumentWindow` | An offline post shows **Not yet saved** ("kept on this Mac") with Retry. Closing the window while offline with unsent changes asks first (**Keep Open** / **Close Anyway**), through a window-delegate proxy in front of SwiftUI's. |
+| Code block language | `Bridge/DocumentModelBridge+Blocks.swift` | A small pop-up at the top right of the code block with the caret (lowlight's `common` ids; an unknown value the website set is shown as is), and **Code Language ▸** in the context menu. Plain Text removes the attribute. |
+| Ordered-list start | same | Click a list's number, or **Start Numbering At…** in the context menu: a popover with a field and a stepper sets `start` on the innermost ordered list (hosts can replace the popover with `onRequestListStart`). |
+| Bridge hardening | `DocumentModelBridge` | A command while an input method is composing (toolbar, menu) commits the composition first. Before a partial re-render or a command, a cheap invariant (the block table covers the buffer exactly) is checked; if something changed the buffer behind the bridge's back, it re-renders from Yjs instead of writing at wrong offsets (`repairs` counts it). |
+| Drops onto documents | `DocTextView`, `DocumentModelBridge+Blocks.swift`, `LiveEditingBackend`, `DocumentWindow`, `DocumentsScreen` | Messages, rows and lists (`SendDragItem`) dropped on an open document start Send to… with `.intoDocument` preselected: in the Yjs editor after the heading above the drop point (a drop on a table cell uses the heading above the table; see A-47), in the Markdown editor at the end. Documents in the Documents browser are drop targets too (`sendToDropTarget`, editable documents outside Trash). |
+| CI | `.github/workflows/ci.yml` | A `yrs` job builds the xcframework from upstream yffi at the tag pinned in `build-yrs.sh` (no fork: A-38 is open), cached by that tag; package tests build once, then run the core tests, the ILDocModel/ILDocEditor tests, a 300-step two-editor fuzz seeded by the run number, and the JS replay (Node 22); a job checks that a clone without the xcframework builds and passes ILCoreTests; the app job reuses the cached xcframework. |
+
+**Tests** (`swift test`, debug, Apple silicon; every suite passes): ILCoreTests 104, ILDocModelTests 30, **ILDocEditorTests 121** (was 97), ILGridTests 54, ILListsFeatureTests 40. New: `TableProductionTests` (the grid with merged cells; rows and columns through merged cells; merge and split from a cell selection with undo; header row and column; column widths written and applied; copy, delete and paste of cells including tab-separated text; Shift-arrows and Escape; Find across cells and main text with replace in each; lazy editors not made by Find, remote or structural changes; menu and hover buttons; ragged tables with merged cells padded on the next local change only), `TablePerformanceTests`, `OutboxTests` (file storage with a torn write; dedupe by state vector; edits made offline survive quit and are posted on the next open under a new client ID, with a delete-only edit; entries the server already has aren't replayed or re-posted), `BlockAttributeAndDropTests` (picker and menu, unknown languages, list start drawn and set through the host hook and menu, innermost list, drops with the heading above, from a cell), `BridgeHardeningTests` (command during a composition, buffer repair, scoped notifications), and in ILCoreTests `WindowCloseGuardTests`. `SyncTests` now expects **Not yet saved** offline. The JS replay (`run-d22-replay.sh`, Node 25) passes every check; its Mac session also merges cells, sets a column width, toggles the header column and sets a code block language and a list start: **216 updates** replay to the Mac's tree in order and out of order, pass the web schema and load in the web editor unchanged. UI tests (`UITests/DocumentsUITests.swift`: table hover buttons and cell menu, code language picker, list start, dragging a message onto an open document) compile with `build-for-testing` but haven't run (Automation Mode is off). Without `CYrs.xcframework` the package still builds and ILCoreTests, ILGridTests and ILListsFeatureTests pass (checked with a separate scratch path).
+
+**Performance** (release, Apple silicon):
+
+| | Lazy cell editors | One editor per cell (prototype) |
+|---|---|---|
+| 200 × 10 table: open the document | 10 ms | 8 ms |
+| Show the table (make the grid view, measure, lay out, draw) | **80 ms** | 7.5 s |
+| Keystroke in a cell | **1.3 ms** | 5.5 ms |
+| Keystroke in the main text | **0.24 ms** | 4.4 ms |
+| Cell editors made | 1 (the cell typed in) | 2,000 |
+
+The 2 MB document is unchanged: open 0.34 s, keystroke 1.0–1.7 ms, Return 6.4 ms, Backspace join 5.9 ms, remote update 9.3–10.9 ms, undo of a join 36 ms.
+
+### 9.6 What remains
+
+| Work | Engineer-weeks |
+|---|---|
+| The D-22 conditions: manual input-method pass (Kotoeri, Pinyin, 2-Set Korean, accents, dictation, Writing Tools on real text), the 10-minute website co-edit over real AppSync (#546), the core team's answer on table padding (A-36), and the fixes they bring | 1.5 |
+| yffi fork (`ymerge_updates`, `catch_unwind`) only if A-38 asks for it; release-asset xcframework (`binaryTarget(url:checksum:)`) for signed builds | 0.5 |
+| Tables: remote carets in cells, a selection from body text into a table (and deleting across it), column alignment (`align`) controls, nested tables inside cells drawn as tables | 1 |
+| Bridge: off-main initial render, cached branch pointers, arrow keys around inline leaves, a node selection for block leaves | 0.5 |
+| Nested block moves (list items by grip) with a drop indicator; drops at the exact point (A-47) | 0.5 |
+| Embeds and images polish: live card refresh (question 9), image resize and `width`/`height`, upload placeholder, print from the TextKit view | 0.5 |
+| Accessibility pass with VoiceOver users and Accessibility Inspector (including the table grid and cell selection); rich Writing Tools results | 0.5 |
+| Running the UI tests (Automation Mode), longer fuzz runs, bug fixing | 1 |
+| **Total remaining** | **about 6 weeks (5–8)** |
