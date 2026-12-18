@@ -66,18 +66,6 @@ final class RuleAttachment: ViewAttachment {
     override func size(forWidth width: CGFloat) -> CGSize { CGSize(width: width, height: 12) }
 }
 
-/// Inline `image {src, alt}`: a placeholder with the alt text (loading happens in Phase 3).
-final class ImageAttachment: ViewAttachment {
-    override func makeView() -> NSView {
-        let alt = node.attrs?["alt"]?.stringValue ?? ""
-        let view = NSImageView(image: NSImage(systemSymbolName: "photo", accessibilityDescription: alt) ?? NSImage())
-        view.toolTip = alt
-        view.setAccessibilityLabel(alt.isEmpty ? "Image" : alt)
-        return view
-    }
-    override func size(forWidth width: CGFloat) -> CGSize { CGSize(width: 20, height: 16) }
-}
-
 /// Owns the attachments of one bridge, and knows which table attachment sits on which line.
 @MainActor
 final class AttachmentStore: AttachmentFactory {
@@ -91,7 +79,10 @@ final class AttachmentStore: AttachmentFactory {
             embed.host = bridge
             return embed
         case "horizontalRule": return RuleAttachment(node: node)
-        case "image": return ImageAttachment(node: node)
+        case "image":
+            let image = ImageAttachment(node: node)
+            image.host = bridge
+            return image
         case "table":
             let table = TableAttachment(node: node)
             table.host = bridge

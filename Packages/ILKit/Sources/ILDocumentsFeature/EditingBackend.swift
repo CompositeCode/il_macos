@@ -67,6 +67,18 @@ protocol DocumentFormatter: AnyObject {
     func currentLink() -> String?
     func setLink(_ href: String?)
     func moveBlock(up: Bool)
+    /// Bumped by the Send to… bubble over a selection.
+    var sendSelectionRequest: Int { get }
+    /// An image pasted or dropped into the editor, waiting for alt text and upload.
+    var pastedImage: PastedImage? { get }
+    func clearPastedImage()
+}
+
+/// Image data pasted into the editor (uploaded with `purpose: "document"` after the alt prompt).
+struct PastedImage: Equatable {
+    var data: Data
+    var filename: String
+    var contentType: String
 }
 
 // MARK: - Markdown (D-2 fallback)
@@ -129,6 +141,9 @@ extension EditorTextController: DocumentFormatter {
     func currentLink() -> String? { nil }
     func setLink(_ href: String?) {}
     func moveBlock(up: Bool) {}
+    var sendSelectionRequest: Int { 0 }
+    var pastedImage: PastedImage? { nil }
+    func clearPastedImage() {}
 }
 
 /// Chooses and creates the backend for a document (D-22 with the schema check of spec 7.3 step 5).

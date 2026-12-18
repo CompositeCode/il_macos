@@ -153,12 +153,20 @@ final class LiveFormatter: DocumentFormatter {
         didSet {
             bridge?.onSelectionChanged = { [weak self] in self?.selectionStamp += 1 }
             bridge?.onRequestLink = { [weak self] in self?.linkRequest += 1 }
+            bridge?.onSendSelection = { [weak self] in self?.sendSelectionRequest += 1 }
+            bridge?.onImagePaste = { [weak self] data, name, type in
+                self?.pastedImage = PastedImage(data: data, filename: name, contentType: type)
+            }
         }
     }
     /// Bumped on every selection change so toolbar state re-renders.
     private(set) var selectionStamp = 0
     /// Bumped by ⌘K and the link button; the window shows the link sheet.
     private(set) var linkRequest = 0
+    private(set) var sendSelectionRequest = 0
+    private(set) var pastedImage: PastedImage?
+
+    func clearPastedImage() { pastedImage = nil }
 
     var selectedText: String { _ = selectionStamp; return bridge?.selectedPlainText ?? "" }
     var selectedSource: String { _ = selectionStamp; return bridge?.selectedMarkdown ?? "" }

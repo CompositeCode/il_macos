@@ -15,7 +15,7 @@ extension DocumentModelBridge {
     /// Applies a shortcut completed by typing `typed` at `location`. Returns true if one applied
     /// (the keystroke itself is then not inserted).
     func applyInputRule(_ ref: LineRef, at location: Int, typed: String) -> Bool {
-        guard !suppressInputRules, storedMarks == nil || typed != " ",
+        guard !suppressInputRules,
               case .textblock(let type) = ref.info.kind, type != "codeBlock" else { return false }
         let path = [ref.block] + ref.info.path
         guard let block = root[path: path] else { return false }

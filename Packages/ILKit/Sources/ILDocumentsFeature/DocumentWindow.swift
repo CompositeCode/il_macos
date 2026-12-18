@@ -163,6 +163,7 @@ struct LoadedDocumentView: View {
         }
         .onChange(of: comments) { showComments() }
         .onChange(of: formatter.linkRequest) { linkDraft = formatter.currentLink() ?? "" }
+        .onChange(of: formatter.sendSelectionRequest) { sendSelection() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             Task { await backend.flush() }
         }
@@ -201,6 +202,14 @@ struct LoadedDocumentView: View {
             if let document = backend.document {
                 PublishSheet(document: document) { updated in backend.updateMetadata(updated); onChanged() }
             }
+        }
+        .sheet(isPresented: Binding(get: { formatter.pastedImage != nil }, set: { if !$0 { formatter.clearPastedImage() } })) {
+            AltTextPrompt(alt: $imageAlt) { confirmed in
+                let image = formatter.pastedImage
+                formatter.clearPastedImage()
+                if confirmed, let image { Task { await uploadImage(image, alt: imageAlt) } }
+            }
+            .onAppear { imageAlt = "" }
         }
         .sheet(isPresented: Binding(get: { imageFile != nil }, set: { if !$0 { imageFile = nil } })) {
             AltTextPrompt(alt: $imageAlt) { confirmed in
@@ -530,6 +539,14 @@ struct LoadedDocumentView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         imageAlt = ""
         imageFile = url
+    }
+
+    private func uploadImage(_ image: PastedImage, alt: String) async {
+        await perform {
+            let url = try await DocumentImageUpload.upload(session: session, data: image.data, filename: image.filename,
+                                                           contentType: image.contentType, alt: alt)
+            formatter.insertImage(alt: alt, url: url)
+        }
     }
 
     private func uploadImage(_ file: URL, alt: String) async {

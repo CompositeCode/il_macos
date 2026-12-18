@@ -31,6 +31,10 @@ public final class DocTextView: NSTextView {
         view.drawsBackground = true
         view.backgroundColor = .textBackgroundColor
         view.setAccessibilityLabel("Document")
+        // Writing Tools rewrites in place as plain text; the bridge diffs each line, so block
+        // structure and untouched marks survive (rich results would be flattened anyway).
+        view.writingToolsBehavior = .complete
+        view.allowedWritingToolsResultOptions = [.plainText]
         return view
     }
 
@@ -156,7 +160,9 @@ public final class DocTextView: NSTextView {
         return true
     }
 
-    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.ilDocSlice, .html, .rtf, .string, .URL] }
+    public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [.ilDocSlice, .fileURL, .html, .rtf, .string, .URL, .png, .tiff]
+    }
 
     public override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         guard let bridge else { return super.writeSelection(to: pboard, types: types) }
@@ -253,6 +259,16 @@ public final class DocTextView: NSTextView {
             return true
         default: return super.performKeyEquivalent(with: event)
         }
+    }
+
+    // MARK: Accessibility (markers aren't text: checkboxes as children, list items as rotors)
+
+    public override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + taskCheckboxElements()
+    }
+
+    public override func accessibilityCustomRotors() -> [NSAccessibilityCustomRotor] {
+        super.accessibilityCustomRotors() + listRotors()
     }
 
     // MARK: Task checkboxes

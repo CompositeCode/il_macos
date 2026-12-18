@@ -2,6 +2,7 @@ import AppKit
 import ILCore
 import ILDocModel
 import OSLog
+import UniformTypeIdentifiers
 
 private let logger = Logger(subsystem: "com.compositecode.interlinedlist", category: "DocEditor.Paste")
 
@@ -32,6 +33,10 @@ extension DocumentModelBridge {
     /// paste-a-link choice). `plain` is Paste and Match Style.
     func paste(from pasteboard: NSPasteboard, plain: Bool = false) {
         guard !document.isReadOnly else { return }
+        if !plain, let onImagePaste, let image = Self.image(from: pasteboard) {
+            onImagePaste(image.data, image.filename, image.contentType)
+            return
+        }
         if !plain, let blocks = Self.richBlocks(from: pasteboard), !blocks.isEmpty {
             pasteBlocks(blocks)
             return
@@ -41,6 +46,24 @@ extension DocumentModelBridge {
         } else if let url = pasteboard.string(forType: .URL) {
             pasteText(url)
         }
+    }
+
+    /// An image file, or image data with nothing textual beside it (a copy from Preview).
+    static func image(from pasteboard: NSPasteboard) -> (data: Data, filename: String, contentType: String)? {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true,
+                                                               .urlReadingContentsConformToTypes: [UTType.image.identifier]]
+        if let url = (pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL])?.first,
+           let data = try? Data(contentsOf: url) {
+            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "image/png"
+            return (data, url.lastPathComponent, type)
+        }
+        guard pasteboard.availableType(from: [.ilDocSlice, .html, .rtf, .string]) == nil else { return nil }
+        if let png = pasteboard.data(forType: .png) { return (png, "Pasted image.png", "image/png") }
+        if let tiff = pasteboard.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            return (png, "Pasted image.png", "image/png")
+        }
+        return nil
     }
 
     static func richBlocks(from pasteboard: NSPasteboard) -> [PMNode]? {

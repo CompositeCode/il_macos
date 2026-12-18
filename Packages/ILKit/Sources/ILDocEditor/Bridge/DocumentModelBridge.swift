@@ -48,12 +48,19 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     public var onSelectionChange: ((_ anchor: TextPosition?, _ head: TextPosition?) -> Void)?
     /// Loads, searches and opens embeds (live cards, slash commands, paste a link).
     public var embeds: EmbedProvider?
+    /// Loads `image` nodes (default: a shared URLSession loader).
+    public var imageLoader: DocumentImageLoader?
+    /// Pasted or dropped image data (file name, content type): the host asks for alt text,
+    /// uploads it with `purpose: "document"` and calls `insertImage`. Nil: images aren't pasted.
+    public var onImagePaste: ((Data, String, String) -> Void)?
     /// `/message`, `/list`, `/doc`, `/embed` at the start of a line.
     public lazy var slashMenu = SlashMenu(bridge: self)
     /// Decides what a pasted InterlinedList link becomes (default: a menu at the caret).
     public var linkPasteChooser: ((DocumentModelBridge, String) -> LinkPasteChoice)?
     /// The host's selection hook (toolbar state, comment quotes, Send selection…).
     public var onSelectionChanged: (() -> Void)?
+    /// The Send to… bubble over a selection; nil hides it.
+    public var onSendSelection: (() -> Void)?
     /// ⌘K or the toolbar's link button: the host asks for a URL and calls `setLink`.
     public var onRequestLink: (() -> Void)?
     /// A click on a highlighted comment quote: the host focuses its thread.
@@ -320,7 +327,8 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     // MARK: EditorDocumentObserver
 
-    public var isComposing: Bool { textView.hasMarkedText() }
+    /// An input method's composition, or Writing Tools at work: remote changes wait for either.
+    public var isComposing: Bool { textView.hasMarkedText() || textView.isWritingToolsActive }
 
     func documentWillChange() {
         let range = selectedRange
@@ -541,6 +549,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     /// Replaces a buffer range that isn't a simple in-line edit (crosses lines, contains
     /// newlines, or touches a leaf): delete the span, then insert the text line by line.
     func structuralReplace(_ range: NSRange, with text: String) {
+        if !text.isEmpty, lineWiseReplace(range, with: text) { return }
         guard let from = linePoint(at: range.location), let to = linePoint(at: NSMaxRange(range)) else { return }
         let (paths, kinds) = flatLines
         let marks = position(at: range.location).map { typingMarks(at: $0, replacing: range.length) } ?? []
@@ -794,6 +803,7 @@ extension DocumentModelBridge: NSTextViewDelegate {
         let range = selectedRange
         onSelectionChange?(position(at: range.location), position(at: NSMaxRange(range)))
         if embeds != nil { slashMenu.update() }
+        if onSendSelection != nil { updateSelectionBubble() }
         onSelectionChanged?()
     }
 }

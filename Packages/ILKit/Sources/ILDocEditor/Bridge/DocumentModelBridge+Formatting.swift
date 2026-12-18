@@ -198,7 +198,8 @@ extension DocumentModelBridge {
         var copy = root
         guard let bTop = b.block.first, let aTop = a.block.first, copy.children.indices.contains(bTop) else { return PMNode(type: "doc") }
         copy.content = Array(copy.children[...bTop])
-        if let lastRel = copy.children[bTop].lastTextblockPath() {
+        let endBlock = copy.children[bTop]
+        if let lastRel = endBlock.isTextblock ? [] : endBlock.lastTextblockPath() {
             let last = [bTop] + lastRel
             let length = copy[path: last]?.inlineLength ?? 0
             if last != b.block || b.offset < length {
