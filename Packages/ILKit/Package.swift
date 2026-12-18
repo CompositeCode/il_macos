@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "ILMock", targets: ["ILMock"]),
         .library(name: "ILDesign", targets: ["ILDesign"]),
         .library(name: "ILAppShell", targets: ["ILAppShell"]),
+        .library(name: "ILGrid", targets: ["ILGrid"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.6.0"),
@@ -45,8 +46,12 @@ let package = Package(
         .target(name: "ILSettingsFeature", dependencies: featureDeps),
         .target(name: "ILDirectMessagesFeature", dependencies: featureDeps),
         .target(name: "ILDocumentsFeature", dependencies: featureDeps),
-        .target(name: "ILListsFeature", dependencies: featureDeps),
+        .target(name: "ILListsFeature", dependencies: featureDeps + ["ILGrid"]),
         .target(name: "ILOrganizationsFeature", dependencies: featureDeps),
+        // Spike S-2: virtualised NSTableView data grid with server-side paging (docs/spikes/S-2-data-grid.md).
+        .target(name: "ILGrid", dependencies: ["ILCore", "ILDesign"]),
+        // Measurement harness for S-2; opens a window, scrolls, prints JSON. Not part of the app.
+        .executableTarget(name: "ILGridBench", dependencies: ["ILGrid", "ILCore"]),
         .target(
             name: "ILAppShell",
             dependencies: [
@@ -57,6 +62,7 @@ let package = Package(
             ]
         ),
         .testTarget(name: "ILCoreTests", dependencies: ["ILCore", "ILMock", "ILDesign"]),
+        .testTarget(name: "ILGridTests", dependencies: ["ILGrid", "ILCore"]),
     ]
 )
 

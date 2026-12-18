@@ -1173,6 +1173,9 @@ The core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlin
 | A-24 | `GET /v1/documents/{id}/export` documents only `text/markdown`, but `format=html` returns `text/html` | — (found in Phase 3) | Worked around (response relabelled in `ContractShimMiddleware`) | — |
 | A-25 | `POST /v1/documents/{id}/publish` has no field for the hero image's alt text; the app sets it with `PATCH /v1/media/{id}` first | — (found in Phase 3) | Worked around | — |
 | A-26 | Some request fields can't be expressed through the generated client: share-link `expires_at` (an `anyOf` of an enum and null), comment `anchor`, and an explicit `null` `folder_id` / `parent_id` to move to the top level. Simplifying these schemas would remove the app's body-patch shim | — (found in Phase 3) | Worked around (`withBodyPatch`) | — |
+| A-27 | `page.total` on `GET /v1/lists/{id}/rows` is capped at 10,000, so a 50,000-row grid can't size its scroller up front (the grid grows its count as pages load) | — (found in spike S-2) | Open | Phase 4 |
+| A-28 | Jumping to an arbitrary row needs offset paging; confirm deep offsets with filter and sort perform well server-side | — (found in spike S-2) | Ask the core team | Phase 4 |
+| A-29 | No batch row update: pasting over existing rows is one PATCH per row (about 3 s for 200 rows, not all-or-nothing, no single Undo). A `rows:batch-update` would fix all three | — (found in spike S-2) | Open | Phase 4 |
 | — | Client-side, not an API gap: swift-openapi-generator percent-encodes the `If-Match` header (`W/"3"` → `W%2F%223%22`), which would make every document save fail; `ContractShimMiddleware` decodes it | — | Fixed in the app | — |
 
 Also now available but not used by decision: native linking for Bluesky, X, GitHub, LinkedIn and Mastodon (#539; D-6 keeps account management on the website). `GET /v1/ai/generations/{id}` (#537) is used as the AI fallback when realtime is down.
@@ -1185,7 +1188,7 @@ Also now available but not used by decision: native linking for Bluesky, X, GitH
 | 1 Messages, People, Notifications | Built: timelines incl. Org tab, composer (media, alt text, cross-post targets with split preview, AI writing assistant, schedule, CW, extra tags, org visibility, threads), message actions, threads, drafts, scheduled, bookmarks, tags, search, profiles, follow requests, Explore, inbox, Preferences, Privacy & Safety | Flow tests; UI tests written |
 | 2 Direct messages | Built (images in DMs pending) | Flow tests; UI tests written |
 | 3 Documents and Blog | Built: Blog reader; document browser, folders, templates, Markdown editor with the live-edit guard (behind `DocumentContentStore`), comments, versions, share sheet, job runner, export/print, publishing, Powered documents. Yjs engine (`ILDocModel`, spike S-1 merged) is wired in after Lists (D-22) | Flow tests; ILDocModel tests; UI tests written |
-| 4 Lists | Waits on spike S-2 | — |
+| 4 Lists | Service, mock and flow tests built; ILGrid (spike S-2: NSTableView, 60 fps, first rows in 140–190 ms on Apple silicon) merged; screens in progress. Open: a slowdown after long flings to bisect, and an Intel measurement | Flow tests; ILGrid tests |
 | 5 Send to…, AI series, Organizations | Organizations built | Flow tests; UI tests written |
 | 6 Settings | Built: all nine sections, step-up | Flow tests; UI tests written |
 
