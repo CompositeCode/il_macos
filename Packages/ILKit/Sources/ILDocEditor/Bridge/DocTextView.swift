@@ -77,6 +77,7 @@ public final class DocTextView: NSTextView {
 
     public override func insertNewline(_ sender: Any?) {
         guard let bridge, !hasMarkedText() else { return super.insertNewline(sender) }
+        if bridge.slashMenu.isOpen, bridge.slashMenu.choose() { return }
         if NSApp?.currentEvent?.modifierFlags.contains(.shift) == true { bridge.insertHardBreak() } else { bridge.insertNewline() }
     }
 
@@ -88,6 +89,7 @@ public final class DocTextView: NSTextView {
     public override func insertParagraphSeparator(_ sender: Any?) { insertNewline(sender) }
 
     public override func insertTab(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen, menu.choose() { return }
         if bridge?.indent(true) == true { return }
         super.insertTab(sender)
     }
@@ -106,6 +108,31 @@ public final class DocTextView: NSTextView {
     public override func deleteForward(_ sender: Any?) {
         if !hasMarkedText(), bridge?.deleteForwardAtLineEnd() == true { return }
         super.deleteForward(sender)
+    }
+
+    // MARK: Arrow keys (slash menu, tables)
+
+    public override func moveUp(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen, !menu.items.isEmpty { menu.move(by: -1); return }
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.up, moveWithTextSystem: { super.moveUp(sender) }) else { return super.moveUp(sender) }
+    }
+
+    public override func moveDown(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen, !menu.items.isEmpty { menu.move(by: 1); return }
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.down, moveWithTextSystem: { super.moveDown(sender) }) else { return super.moveDown(sender) }
+    }
+
+    public override func moveLeft(_ sender: Any?) {
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.left, moveWithTextSystem: { super.moveLeft(sender) }) else { return super.moveLeft(sender) }
+    }
+
+    public override func moveRight(_ sender: Any?) {
+        guard let bridge, !hasMarkedText(), bridge.handleArrow(.right, moveWithTextSystem: { super.moveRight(sender) }) else { return super.moveRight(sender) }
+    }
+
+    public override func cancelOperation(_ sender: Any?) {
+        if let menu = bridge?.slashMenu, menu.isOpen { menu.dismiss(); return }
+        super.cancelOperation(sender)
     }
 
     // MARK: Copy, paste and drop

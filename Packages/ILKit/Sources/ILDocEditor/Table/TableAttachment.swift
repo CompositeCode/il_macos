@@ -17,6 +17,8 @@ final class TableAttachment: ViewAttachment {
     private(set) var table: PMNode
     private var editors: [[DocumentModelBridge?]] = []
     private weak var gridView: TableGridView?
+    /// The cell editor arrow keys or Tab last moved into.
+    weak var lastFocused: DocumentModelBridge?
 
     override init(node: PMNode) {
         table = node
@@ -111,9 +113,8 @@ final class TableAttachment: ViewAttachment {
             insertRow(at: rowCount)
             r = rowCount - 1; c = 0
         }
-        guard r >= 0, let editor = editor(row: r, column: c) else { return }
-        editor.textView.window?.makeFirstResponder(editor.textView)
-        editor.select(NSRange(location: 0, length: 0))
+        guard r >= 0 else { return }
+        focus(row: r, column: c, atEnd: false)
     }
 }
 

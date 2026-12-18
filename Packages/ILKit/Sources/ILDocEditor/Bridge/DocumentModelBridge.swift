@@ -48,6 +48,8 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     public var onSelectionChange: ((_ anchor: TextPosition?, _ head: TextPosition?) -> Void)?
     /// Loads, searches and opens embeds (live cards, slash commands, paste a link).
     public var embeds: EmbedProvider?
+    /// `/message`, `/list`, `/doc`, `/embed` at the start of a line.
+    public lazy var slashMenu = SlashMenu(bridge: self)
     /// Decides what a pasted InterlinedList link becomes (default: a menu at the caret).
     public var linkPasteChooser: ((DocumentModelBridge, String) -> LinkPasteChoice)?
     /// The host's selection hook (toolbar state, comment quotes, Send selection…).
@@ -420,6 +422,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     /// After any change to this view's buffer (typing, commands, remote updates, undo).
     func afterChange() {
         if !commentQuotes.isEmpty { refreshCommentHighlights() }
+        if embeds != nil { slashMenu.update() }
     }
 
     private func restyle(_ range: NSRange, marks: [PMMark]) {
@@ -764,6 +767,7 @@ extension DocumentModelBridge: NSTextViewDelegate {
         updateTypingAttributes()
         let range = selectedRange
         onSelectionChange?(position(at: range.location), position(at: NSMaxRange(range)))
+        if embeds != nil { slashMenu.update() }
         onSelectionChanged?()
     }
 }
