@@ -396,7 +396,9 @@ extension MockInterlinedList {
     private func sharing(_ call: MockCall, me: String) -> MockReply? {
         let isFolder = call.segments[1] == "doc-folders"
         let type = isFolder ? "doc_folder" : "document"
-        guard call.segments.count > 3, let id = call.segment(after: call.segments[1]) else { return nil }
+        // Only the sharing sub-resources; `/state`, `/updates` and the rest belong to other handlers.
+        guard call.segments.count > 3, ["access", "grants", "invites", "links", "watch"].contains(call.segments[3]),
+              let id = call.segment(after: call.segments[1]) else { return nil }
         let myRole: String
         let owner: String
         let visibility: String
