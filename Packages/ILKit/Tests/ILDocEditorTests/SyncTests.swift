@@ -101,7 +101,7 @@ struct SyncTests {
         api.failNextPosts = 1
         bridge.select(NSRange(location: 0, length: 0))
         bridge.textView.insertText("Offline ", replacementRange: NSRange(location: NSNotFound, length: 0))
-        _ = await eventually { if case .notSaved = sync.status { true } else { false } }
+        _ = await eventually { if case .offline = sync.status { true } else { false } }
         await settle()
         if case .offline = sync.status {} else { Issue.record("expected Not yet saved, got \(sync.status)") }
         #expect(sync.status.title == "Not yet saved" && sync.shouldWarnOnClose)
