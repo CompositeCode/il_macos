@@ -41,6 +41,13 @@ final class Harness {
         document.onLocalUpdate = { [unowned self] in self.updates.append($0) }
     }
 
+    /// An editor on a Yjs state (e.g. a fixture made by the real Yjs + y-prosemirror).
+    init(state: Data, clientID: UInt64) throws {
+        document = EditorDocument(yrs: try YrsDocument(state: state, clientID: clientID))
+        bridge = try DocumentModelBridge(document: document)
+        document.onLocalUpdate = { [unowned self] in self.updates.append($0) }
+    }
+
     /// A second editor on a copy of the same document (another Mac, or the website's state).
     init(copyOf other: Harness, clientID: UInt64) throws {
         let yrs = try YrsDocument(state: other.document.yrs.encodeStateAsUpdate(), clientID: clientID)

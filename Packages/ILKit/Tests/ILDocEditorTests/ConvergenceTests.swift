@@ -51,9 +51,9 @@ struct ConvergenceTests {
         for step in 0..<steps {
             let editor = rng.next() % 2 == 0 ? a : b
             let before = editor.bridge.tree
-            let op = randomEdit(editor, &rng)
+            let op = editor.randomEdit(&rng)
             if let problem = editor.bridge.consistencyProblem() {
-                Issue.record("seed \(seed) step \(step) \(op): \(problem)\nbefore: \(compact(before))\ncached: \(compact(editor.bridge.tree))\nyjs:    \(compact(editor.tree))")
+                Issue.record("seed \(seed) step \(step) \(op): \(problem)\nbefore: \(editor.compact(before))\ncached: \(editor.compact(editor.bridge.tree))\nyjs:    \(editor.compact(editor.tree))")
                 return
             }
             inFlightA += a.takeUpdates()
@@ -80,13 +80,16 @@ struct ConvergenceTests {
         b.checkConsistent()
         #expect(try a.document.yrs.stateVector() == b.document.yrs.stateVector())
     }
+}
 
-    private func compact(_ node: PMNode) -> String {
+extension Harness {
+    func compact(_ node: PMNode) -> String {
         String(decoding: (try? JSONEncoder().encode(node)) ?? Data(), as: UTF8.self)
     }
 
     @discardableResult
-    private func randomEdit(_ e: Harness, _ rng: inout SplitMix) -> String {
+    func randomEdit(_ rng: inout SplitMix) -> String {
+        let e = self
         let length = e.text.utf16.count
         guard length > 0 else { return "none" }
         let at = Int(rng.next() % UInt64(length))

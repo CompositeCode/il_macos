@@ -10,7 +10,18 @@ class ViewAttachment: NSTextAttachment {
         self.node = node
         super.init(data: nil, ofType: nil)
         allowsTextAttachmentView = true
+        // Without an image TextKit draws the generic document icon under (and over) the view.
+        image = Self.transparent
     }
+
+    private static let transparent: NSImage = {
+        let image = NSImage(size: NSSize(width: 1, height: 1))
+        image.lockFocus()
+        NSColor.clear.set()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        image.unlockFocus()
+        return image
+    }()
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }

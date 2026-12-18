@@ -186,7 +186,11 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         var line: Int
         var start: Int
         var info: RenderedLine
-        var flatIndex: Int
+    }
+
+    /// Index of a line in the whole scope's line list (structural commands only: O(blocks)).
+    private func flatIndex(_ ref: LineRef) -> Int {
+        blocks[..<ref.block].reduce(0) { $0 + $1.lines.count } + ref.line
     }
 
     private func blockIndex(containing offset: Int) -> Int? {
@@ -206,8 +210,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         for (l, line) in block.lines.enumerated() {
             let start = block.location + line.offset
             if offset >= start && offset <= start + line.length {
-                let flat = blocks[..<b].reduce(0) { $0 + $1.lines.count } + l
-                return LineRef(block: b, line: l, start: start, info: line, flatIndex: flat)
+                return LineRef(block: b, line: l, start: start, info: line)
             }
         }
         return nil
@@ -228,7 +231,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     private func linePoint(at offset: Int) -> LinePoint? {
         guard let ref = lineRef(at: offset) else { return nil }
-        return LinePoint(line: ref.flatIndex, offset: min(offset - ref.start, ref.info.length))
+        return LinePoint(line: flatIndex(ref), offset: min(offset - ref.start, ref.info.length))
     }
 
     private var flatLines: (paths: [[Int]], isTextblock: [Bool]) {
@@ -514,7 +517,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         if let ref = lineRef(at: selectedRange.location), !ref.info.isTextblock {
             run { root in
                 let paths = self.flatLines.paths
-                return EditorCommands.paragraphBeside(&root, leaf: paths[ref.flatIndex], after: self.selectedRange.location > ref.start)
+                return EditorCommands.paragraphBeside(&root, leaf: paths[self.flatIndex(ref)], after: self.selectedRange.location > ref.start)
             }
             return
         }

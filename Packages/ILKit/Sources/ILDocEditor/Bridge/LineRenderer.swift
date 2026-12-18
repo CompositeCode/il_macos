@@ -33,8 +33,9 @@ public struct EditorTheme: Sendable {
             font = .monospacedSystemFont(ofSize: blockFont.pointSize - 1, weight: .regular)
             attrs[.backgroundColor] = NSColor.quaternaryLabelColor
         }
-        if names.contains("bold") { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
-        if names.contains("italic") { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        if names.contains("bold") || names.contains("italic") {
+            font = FontCache.font(font, bold: names.contains("bold"), italic: names.contains("italic"))
+        }
         if names.contains("underline") { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if names.contains("strike") { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let link = marks.first(where: { $0.type == "link" }) {
@@ -43,6 +44,22 @@ public struct EditorTheme: Sendable {
             if let href = link.attrs?["href"]?.stringValue { attrs[.toolTip] = href }
         }
         attrs[.font] = font
+    }
+}
+
+/// `NSFontManager` conversions are slow; a 2 MB document has thousands of bold runs.
+enum FontCache {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: NSFont] = [:]
+
+    static func font(_ base: NSFont, bold: Bool, italic: Bool) -> NSFont {
+        let key = "\(base.fontName)|\(base.pointSize)|\(bold)|\(italic)"
+        if let hit = lock.withLock({ cache[key] }) { return hit }
+        var font = base
+        if bold { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+        if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        lock.withLock { cache[key] = font }
+        return font
     }
 }
 

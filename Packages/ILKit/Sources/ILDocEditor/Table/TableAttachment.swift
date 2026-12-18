@@ -77,6 +77,8 @@ final class TableAttachment: ViewAttachment {
     override func makeView() -> NSView {
         let view = TableGridView(attachment: self)
         gridView = view
+        // The line was measured before the view existed: measure again with real cell heights.
+        Task { @MainActor [weak self] in self?.invalidateLayout() }
         return view
     }
 
@@ -159,8 +161,15 @@ final class TableGridView: NSView {
     private func height(of view: DocTextView, width: CGFloat) -> CGFloat {
         view.frame.size.width = width
         guard let layout = view.textLayoutManager else { return 22 }
-        layout.ensureLayout(for: layout.documentRange)
-        return max(ceil(layout.usageBoundsForTextContainer.height) + view.textContainerInset.height * 2, 22)
+        // Up to the last real paragraph: TextKit 2 adds an empty line fragment after the final "\n".
+        var bottom: CGFloat = 0
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+            for line in fragment.textLineFragments where line.characterRange.length > 0 {
+                bottom = max(bottom, fragment.layoutFragmentFrame.minY + line.typographicBounds.maxY)
+            }
+            return true
+        }
+        return max(ceil(bottom) + view.textContainerInset.height * 2, 22)
     }
 
     private func rowHeights(width: CGFloat) -> [CGFloat] {
