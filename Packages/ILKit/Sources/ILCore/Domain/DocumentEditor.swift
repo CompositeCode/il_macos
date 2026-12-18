@@ -39,6 +39,29 @@ public struct MarkdownContentStore: DocumentContentStore {
     }
 }
 
+/// Which editor a document window uses (spec 7.3, decisions.md D-22).
+public enum DocumentEditingMode: Equatable, Sendable {
+    /// Live co-editing through Yjs (`ILDocEditor`).
+    case live
+    /// The Markdown editor with the live-edit guard (D-2): this build has no Yjs engine.
+    case markdown
+    /// The server's `schema_version` isn't the one this build implements: show the document,
+    /// read-only, without Markdown writes that could drop what the app doesn't understand.
+    case markdownReadOnly(String)
+
+    public static let newerSchemaMessage = "This document uses newer formatting — update the app to edit it."
+
+    /// - Parameters:
+    ///   - appSchemaVersion: the schema this build edits through Yjs; `nil` when the Yjs engine
+    ///     isn't built in (a clone without the yrs library).
+    ///   - serverSchemaVersion: `schema_version` from `GET /v1/documents/{id}`.
+    public static func choose(appSchemaVersion: String?, serverSchemaVersion: String?) -> DocumentEditingMode {
+        guard let appSchemaVersion else { return .markdown }
+        if let serverSchemaVersion, serverSchemaVersion != appSchemaVersion { return .markdownReadOnly(newerSchemaMessage) }
+        return .live
+    }
+}
+
 /// One open document: its text, autosave and the live-edit guard (SPECIFICATION.md 7.3).
 @MainActor
 @Observable
@@ -121,8 +144,11 @@ public final class DocumentEditor {
         self.autosaveDelay = autosaveDelay
     }
 
+    /// Set to open the document read-only with this reason (a newer `schema_version`).
+    public var readOnlyReason: String?
+
     public var isDirty: Bool { text != savedText }
-    public var canEdit: Bool { document?.canEdit ?? false }
+    public var canEdit: Bool { readOnlyReason == nil && (document?.canEdit ?? false) }
     public var channel: String { "doc/\(documentID)" }
 
     /// Warns at 90 % of the 2 MB limit, and refuses to save above it.

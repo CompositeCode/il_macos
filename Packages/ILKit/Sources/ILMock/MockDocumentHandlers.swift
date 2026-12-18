@@ -182,9 +182,10 @@ extension MockInterlinedList {
                   let version = store.versions.first(where: { $0.id == vid && $0.doc == doc.id }) else { return .notFound }
             guard Self.rank(role(me, doc)) >= Self.rank("editor") else { return forbidden("Only editors can restore versions.") }
             let changed = doc.markdown != version.markdown
+            var liveUpdate: (update: Data, watermark: Int, previous: Int)?
             if changed {
                 #if IL_YRS
-                yjsImportMarkdown(doc.id, version.markdown)
+                liveUpdate = yjsImportMarkdown(doc.id, version.markdown)
                 #endif
                 docs.docs[doc.id]?.markdown = version.markdown
                 docs.docs[doc.id]?.version += 1
@@ -197,7 +198,12 @@ extension MockInterlinedList {
                                       "version": .number(Double(docs.docs[doc.id]!.version))])
                 .with(event: "doc.version_created", on: "doc/\(doc.id)",
                       data: ["document_id": .string(doc.id), "version_id": .string(snapshot.id), "kind": "restore"])
-            if changed {
+            if let live = liveUpdate {
+                // A server-side rewrite (actor null): open Yjs editors merge it like any update.
+                reply = reply.with(event: "doc.update", on: "doc/\(doc.id)",
+                                   data: ["update": .string(live.update.base64EncodedString()), "watermark": .string("\(live.watermark)"),
+                                          "prev_watermark": .string("\(live.previous)"), "actor": nil])
+            } else if changed {
                 reply = reply.with(event: "doc.update", on: "doc/\(doc.id)",
                                    data: ["update": "AAA=", "watermark": "50", "prev_watermark": "49", "actor": nil])
             }

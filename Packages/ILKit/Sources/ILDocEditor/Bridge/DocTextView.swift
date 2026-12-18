@@ -140,6 +140,10 @@ public final class DocTextView: NSTextView {
         case "b": bridge.toggleMark(PMMark(.bold)); return true
         case "i": bridge.toggleMark(PMMark(.italic)); return true
         case "u": bridge.toggleMark(PMMark(.underline)); return true
+        case "k":
+            guard bridge.onRequestLink != nil else { return super.performKeyEquivalent(with: event) }
+            bridge.onRequestLink?()
+            return true
         default: return super.performKeyEquivalent(with: event)
         }
     }
@@ -149,6 +153,10 @@ public final class DocTextView: NSTextView {
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let index = checkboxCharacterIndex(at: point), bridge?.toggleTask(atCharacterIndex: index) == true { return }
+        if event.clickCount == 1, let bridge, let handler = bridge.onCommentClicked {
+            let index = characterIndexForInsertion(at: point)
+            if let id = bridge.comment(atCharacterIndex: index) { handler(id) }
+        }
         super.mouseDown(with: event)
     }
 

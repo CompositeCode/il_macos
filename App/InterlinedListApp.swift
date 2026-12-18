@@ -12,7 +12,10 @@ struct InterlinedListApp: App {
                 .environment(model)
         }
         .defaultSize(width: 1100, height: 760)
-        .commands { AppCommands(model: model) }
+        .commands {
+            AppCommands(model: model)
+            DocumentFormatCommands()
+        }
 
         WindowGroup("Document", id: "document", for: String.self) { $id in
             if let id { DocumentWindowRoot(documentID: id).environment(model) }

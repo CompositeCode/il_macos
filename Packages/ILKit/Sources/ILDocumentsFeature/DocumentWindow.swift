@@ -4,26 +4,61 @@ import ILDesign
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// One document: title, Markdown editor with formatting toolbar and live preview, autosave status,
-/// comments and versions, sharing, export, print and publishing (SPECIFICATION.md 7.3–7.12).
+/// One document: title, editor with formatting toolbar, autosave status, comments and versions,
+/// sharing, export, print and publishing (SPECIFICATION.md 7.3–7.12). The editor is the Yjs
+/// co-editor when this build has it and the server's schema matches (D-22), else the Markdown
+/// editor (read-only on a schema mismatch).
 public struct DocumentWindow: View {
     @Environment(Session.self) private var session
+    @Environment(\.openWindow) private var openWindow
     let documentID: String
     let onDeleted: () -> Void
     let onChanged: () -> Void
+    let openRoute: ((AppRoute) -> Void)?
 
     /// - Parameters:
     ///   - onDeleted: called after the document moves to Trash (close the window or clear the selection).
     ///   - onChanged: called after metadata changes (rename, move, visibility, publish) so a browser can refresh.
-    public init(documentID: String, onDeleted: @escaping () -> Void = {}, onChanged: @escaping () -> Void = {}) {
+    ///   - openRoute: opens an embedded message, list or document. By default documents and lists
+    ///     open in their own windows and anything else on the website.
+    public init(documentID: String, onDeleted: @escaping () -> Void = {}, onChanged: @escaping () -> Void = {},
+                openRoute: ((AppRoute) -> Void)? = nil) {
         self.documentID = documentID
         self.onDeleted = onDeleted
         self.onChanged = onChanged
+        self.openRoute = openRoute
     }
 
     public var body: some View {
-        DocumentEditorView(session: session, documentID: documentID, onDeleted: onDeleted, onChanged: onChanged)
+        DocumentEditorView(session: session, documentID: documentID, onDeleted: onDeleted, onChanged: onChanged,
+                           openRoute: openRoute ?? defaultOpen)
             .id(documentID)
+    }
+
+    private func defaultOpen(_ route: AppRoute) {
+        switch route {
+        case .document(let id): openWindow(id: "document", value: id)
+        case .list(let id): openWindow(id: "list", value: id)
+        default:
+            if let url = DocumentRoutes.webURL(for: route) { NSWorkspace.shared.open(url) }
+        }
+    }
+}
+
+/// Website addresses for routes the document window can't open itself.
+enum DocumentRoutes {
+    static func webURL(for route: AppRoute) -> URL? {
+        let base = "https://interlinedlist.com"
+        switch route {
+        case .web(let url): return url
+        case .message(let handle, let id): return URL(string: "\(base)/@\(handle)/m/\(id)")
+        case .profile(let handle): return URL(string: "\(base)/@\(handle)")
+        case .list(let id): return URL(string: "\(base)/lists/\(id)")
+        case .document(let id): return URL(string: "\(base)/docs/\(id)")
+        case .blogPost(let handle, let slug): return URL(string: "\(base)/@\(handle)/blog/\(slug)")
+        case .tag(let tag): return URL(string: "\(base)/tags/\(tag)")
+        default: return nil
+        }
     }
 }
 
@@ -33,17 +68,44 @@ enum InspectorPane: String, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+/// Chooses the editor (Yjs or Markdown, D-22) and shows the window around it.
 struct DocumentEditorView: View {
     let session: Session
+    let documentID: String
     let onDeleted: () -> Void
     let onChanged: () -> Void
-    @State private var editor: DocumentEditor
-    @State private var controller = EditorTextController()
+    let openRoute: (AppRoute) -> Void
+    @State private var backend: (any DocumentEditingBackend)?
+
+    var body: some View {
+        Group {
+            if let backend {
+                LoadedDocumentView(session: session, backend: backend, onDeleted: onDeleted, onChanged: onChanged)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            guard backend == nil else { return }
+            let made = await DocumentBackendFactory.make(session: session, documentID: documentID, openRoute: openRoute)
+            backend = made
+            await made.open()
+        }
+        .onDisappear { if let backend { Task { await backend.close() } } }
+        .accessibilityIdentifier("document-window")
+    }
+}
+
+struct LoadedDocumentView: View {
+    let session: Session
+    let backend: any DocumentEditingBackend
+    let onDeleted: () -> Void
+    let onChanged: () -> Void
     @State private var jobs: JobRunner
     @State private var action = ActionState()
     @State private var inspector: InspectorPane?
     @State private var sendSource: SendSource?
-    @State private var showPreview = true
+    @State private var showPreview: Bool
     @State private var writingMode = false
     @State private var renaming = false
     @State private var draftTitle = ""
@@ -54,20 +116,31 @@ struct DocumentEditorView: View {
     @State private var imageFile: URL?
     @State private var imageAlt = ""
     @State private var commentRequest = 0
+    @State private var linkDraft: String?
+    @State private var comments: [DocCommentItem] = []
+    @State private var focusedComment: String?
 
-    init(session: Session, documentID: String, onDeleted: @escaping () -> Void, onChanged: @escaping () -> Void) {
+    init(session: Session, backend: any DocumentEditingBackend, onDeleted: @escaping () -> Void, onChanged: @escaping () -> Void) {
         self.session = session
+        self.backend = backend
         self.onDeleted = onDeleted
         self.onChanged = onChanged
-        _editor = State(initialValue: DocumentEditor(session: session, documentID: documentID))
         _jobs = State(initialValue: JobRunner(session: session))
+        // The Yjs editor shows formatting as you type, so its Markdown source pane starts hidden.
+        _showPreview = State(initialValue: !backend.isLive)
     }
+
+    private var formatter: any DocumentFormatter { backend.formatter }
 
     var body: some View {
         VStack(spacing: 0) {
             if !writingMode { header; Divider(); formatBar; Divider() }
             if let error = action.error { ErrorBanner(error).padding(8) }
-            if let warning = editor.sizeWarning {
+            if let notice = backend.readOnlyNotice {
+                Label(notice, systemImage: "lock").font(.callout).foregroundStyle(.secondary).padding(6)
+                    .accessibilityIdentifier("doc-read-only")
+            }
+            if let warning = backend.sizeWarning {
                 Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).padding(6)
                     .accessibilityIdentifier("doc-size-warning")
             }
@@ -82,38 +155,51 @@ struct DocumentEditorView: View {
                     .accessibilityIdentifier("doc-exit-writing-mode")
             }
         }
-        .task {
-            await editor.open()
-            draftTitle = editor.document?.title ?? ""
+        .focusedSceneValue(\.documentFormatActions, DocumentFormatActions(
+            formatter: formatter, canEdit: backend.canEdit && backend.isLoaded, insertImage: { pickImage() }))
+        .task(id: backend.isLoaded) {
+            draftTitle = backend.document?.title ?? ""
+            if backend.isLoaded, backend.isLive { await loadComments() }
         }
-        .onDisappear { Task { await editor.close() } }
+        .onChange(of: comments) { showComments() }
+        .onChange(of: formatter.linkRequest) { linkDraft = formatter.currentLink() ?? "" }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            Task { await editor.flush() }
+            Task { await backend.flush() }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
-            Task { await editor.flush() }
+            Task { await backend.flush() }
         }
-        .sheet(isPresented: Binding(get: { editor.conflict != nil }, set: { _ in })) {
-            if let conflict = editor.conflict { MergeSheet(conflict: conflict) { resolution in Task { await editor.resolve(resolution) } } }
+        .sheet(isPresented: Binding(get: { backend.conflict != nil }, set: { _ in })) {
+            if let conflict = backend.conflict { MergeSheet(conflict: conflict) { resolution in Task { await backend.resolve(resolution) } } }
         }
         .sheet(item: Binding(get: { sendSource.map(SendSourceBox.init) }, set: { sendSource = $0?.source })) { box in
             SendToSheet(source: box.source).environment(session)
         }
+        .sheet(isPresented: Binding(get: { linkDraft != nil }, set: { if !$0 { linkDraft = nil } })) {
+            LinkSheet(url: linkDraft ?? "", isEditing: !(linkDraft ?? "").isEmpty) { result in
+                linkDraft = nil
+                switch result {
+                case .set(let url): formatter.setLink(url)
+                case .remove: formatter.setLink(nil)
+                case .cancel: break
+                }
+            }
+        }
         .sheet(isPresented: $showingShare) {
-            if let document = editor.document {
+            if let document = backend.document {
                 ShareSheet(kind: .documents, id: document.id, title: document.title, watching: document.watching) {
                     Task { await refreshMetadata() }
                 }
             }
         }
         .sheet(isPresented: $showingMove) {
-            MoveSheet(title: "Move “\(editor.document?.title ?? "")”", excludedFolders: [], current: editor.document?.folderID) { folder in
-                await perform { editor.updateMetadata(try await session.documents.move(editor.documentID, toFolder: folder)); onChanged() }
+            MoveSheet(title: "Move “\(backend.document?.title ?? "")”", excludedFolders: [], current: backend.document?.folderID) { folder in
+                await perform { backend.updateMetadata(try await session.documents.move(backend.documentID, toFolder: folder)); onChanged() }
             }
         }
         .sheet(isPresented: $showingPublish) {
-            if let document = editor.document {
-                PublishSheet(document: document) { updated in editor.updateMetadata(updated); onChanged() }
+            if let document = backend.document {
+                PublishSheet(document: document) { updated in backend.updateMetadata(updated); onChanged() }
             }
         }
         .sheet(isPresented: Binding(get: { imageFile != nil }, set: { if !$0 { imageFile = nil } })) {
@@ -123,14 +209,13 @@ struct DocumentEditorView: View {
                 if confirmed, let file { Task { await uploadImage(file, alt: imageAlt) } }
             }
         }
-        .confirmationDialog("Move “\(editor.document?.title ?? "")” to the Trash?", isPresented: $confirmDelete) {
+        .confirmationDialog("Move “\(backend.document?.title ?? "")” to the Trash?", isPresented: $confirmDelete) {
             Button("Move to Trash", role: .destructive) {
-                Task { await perform { try await session.documents.delete(editor.documentID); onChanged(); onDeleted() } }
+                Task { await perform { try await session.documents.delete(backend.documentID); onChanged(); onDeleted() } }
             }
         } message: {
             Text("You can restore it from Trash until it's permanently removed.")
         }
-        .accessibilityIdentifier("document-window")
     }
 
     // MARK: Header
@@ -146,19 +231,19 @@ struct DocumentEditorView: View {
                     .accessibilityIdentifier("doc-title-field")
                 Button("Rename") { Task { await rename() } }.accessibilityIdentifier("doc-rename-save")
             } else {
-                Text(editor.document?.title ?? "Loading…")
+                Text(backend.document?.title ?? "Loading…")
                     .font(.title2.bold())
                     .lineLimit(1)
-                    .onTapGesture(count: 2) { if editor.document?.canManage == true { startRename() } }
+                    .onTapGesture(count: 2) { if backend.document?.canManage == true { startRename() } }
                     .accessibilityIdentifier("doc-title")
-                if editor.document?.isPublished == true {
+                if backend.document?.isPublished == true {
                     Text("Blog").font(.caption.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                         .background(.tint.opacity(0.15), in: Capsule())
                 }
             }
             saveStatus
             Spacer()
-            if let document = editor.document {
+            if let document = backend.document {
                 if document.canManage {
                     Button { showingShare = true } label: { Label("Share", systemImage: "person.crop.circle.badge.plus") }
                         .accessibilityIdentifier("doc-share")
@@ -167,6 +252,9 @@ struct DocumentEditorView: View {
                     Button(document.isPublished ? "Blog Post" : "Publish") { showingPublish = true }
                         .accessibilityIdentifier("doc-publish")
                 }
+                Button { sendSource = .document(document.id) } label: { Label("Send to…", systemImage: "paperplane") }
+                    .help("Send to…")
+                    .accessibilityIdentifier("doc-send-to-toolbar")
                 moreMenu(document)
             }
         }
@@ -175,22 +263,22 @@ struct DocumentEditorView: View {
     }
 
     private var saveStatus: some View {
-        HStack(spacing: 4) {
-            switch editor.status {
+        let save = backend.save
+        return HStack(spacing: 4) {
+            switch save.kind {
             case .saving: ProgressView().controlSize(.small)
-            case .notSaved, .paused: Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-            default: EmptyView()
+            case .warning: Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            case .idle: EmptyView()
             }
-            Text(editor.status.title)
+            Text(save.title)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("doc-save-status")
-            if case .notSaved(let reason) = editor.status {
+            if let reason = save.reason, save.kind == .warning {
                 Text("· \(reason)").foregroundStyle(.secondary).lineLimit(1)
-                if editor.conflict == nil {
-                    Button("Retry") { Task { await editor.retry() } }.accessibilityIdentifier("doc-save-retry")
-                }
             }
-            if case .paused(let reason) = editor.status { Text("· \(reason)").foregroundStyle(.secondary) }
+            if save.canRetry {
+                Button("Retry") { Task { await backend.retry() } }.accessibilityIdentifier("doc-save-retry")
+            }
         }
         .font(.callout)
     }
@@ -200,8 +288,8 @@ struct DocumentEditorView: View {
             Button("Send to…") { sendSource = .document(document.id) }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .accessibilityIdentifier("doc-send-to")
-            Button("Send Selection…") { sendSource = .selection(controller.selectedText) }
-                .disabled(controller.selectedText.isEmpty)
+            Button("Send Selection…") { sendSelection() }
+                .disabled(formatter.selectedSource.isEmpty)
             Divider()
             Button(document.watching ? "Stop Watching" : "Watch") {
                 Task {
@@ -251,15 +339,16 @@ struct DocumentEditorView: View {
                     .accessibilityLabel("Insert Image")
                     .accessibilityIdentifier("format-image")
             }
-            .disabled(!editor.canEdit || !editor.isLoaded)
+            .disabled(!backend.canEdit || !backend.isLoaded)
             Divider().frame(height: 16)
-            Button { controller.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+            Button { formatter.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .help("Undo").accessibilityLabel("Undo")
-            Button { controller.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+            Button { formatter.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                 .help("Redo").accessibilityLabel("Redo")
             Spacer()
-            Toggle(isOn: $showPreview) { Image(systemName: "rectangle.split.2x1") }
-                .toggleStyle(.button).help("Show Preview").accessibilityIdentifier("doc-toggle-preview")
+            Toggle(isOn: $showPreview) { Image(systemName: backend.isLive ? "chevron.left.forwardslash.chevron.right" : "rectangle.split.2x1") }
+                .toggleStyle(.button).help(backend.isLive ? "Show Markdown Source" : "Show Preview")
+                .accessibilityIdentifier("doc-toggle-preview")
             Toggle(isOn: $writingMode) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 .toggleStyle(.button).help("Writing Mode").accessibilityIdentifier("doc-writing-mode")
             Picker("Inspector", selection: $inspector) {
@@ -275,7 +364,7 @@ struct DocumentEditorView: View {
                 commentRequest += 1
             }
             .keyboardShortcut("m", modifiers: [.option, .command])
-            .disabled(!(editor.document?.canComment ?? false))
+            .disabled(!(backend.document?.canComment ?? false))
             .accessibilityIdentifier("doc-add-comment")
         }
         .buttonStyle(.borderless)
@@ -284,10 +373,15 @@ struct DocumentEditorView: View {
     }
 
     private func formatButton(_ action: MarkdownAction, key: KeyEquivalent? = nil) -> some View {
-        let button = Button { controller.apply(action) } label: { Image(systemName: action.systemImage) }
-            .help(action.title)
-            .accessibilityLabel(action.title)
-            .accessibilityIdentifier("format-\(action.rawValue)")
+        let active = formatter.isActive(action)
+        let button = Button { formatter.apply(action) } label: {
+            Image(systemName: action.systemImage)
+                .foregroundStyle(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        }
+        .help(action.title)
+        .accessibilityLabel(action.title)
+        .accessibilityValue(active ? "On" : "")
+        .accessibilityIdentifier("format-\(action.rawValue)")
         return Group {
             if let key { button.keyboardShortcut(key, modifiers: .command) } else { button }
         }
@@ -297,38 +391,68 @@ struct DocumentEditorView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let error = editor.error, !editor.isLoaded {
-            ErrorBanner(error) { Task { await editor.open() } }.padding()
+        if let error = backend.error, !backend.isLoaded {
+            ErrorBanner(error) { Task { await backend.open() } }.padding()
             Spacer()
-        } else if !editor.isLoaded {
+        } else if !backend.isLoaded {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             HSplitView {
-                MarkdownTextView(text: $editor.text, isEditable: editor.canEdit, controller: controller)
+                backend.editorView(writingMode: writingMode)
                     .frame(minWidth: 280, maxWidth: writingMode ? 760 : .infinity, maxHeight: .infinity)
                     .frame(maxWidth: .infinity)
-                if showPreview && !writingMode {
-                    ScrollView {
-                        MarkdownDocumentView(editor.text) { NSWorkspace.shared.open($0) }
-                            .padding(16)
-                    }
-                    .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityIdentifier("doc-preview")
-                }
+                if showPreview && !writingMode { sidePane }
                 if let inspector, !writingMode {
                     Group {
                         switch inspector {
                         case .comments:
-                            CommentsPane(documentID: editor.documentID, document: editor.document, markdown: editor.text,
-                                         selection: controller.selectedText, addRequest: commentRequest)
+                            CommentsPane(documentID: backend.documentID, document: backend.document, markdown: backend.plainText,
+                                         selection: formatter.selectedText, addRequest: commentRequest,
+                                         focused: focusedComment) { loaded in comments = loaded }
                         case .versions:
-                            VersionsPane(documentID: editor.documentID, canEdit: editor.canEdit, current: editor.text,
-                                         stamp: editor.versionsStamp)
+                            VersionsPane(documentID: backend.documentID, canEdit: backend.canEdit, current: backend.markdown,
+                                         stamp: backend.versionsStamp)
                         }
                     }
                     .frame(minWidth: 260, idealWidth: 300, maxWidth: 420, maxHeight: .infinity)
                 }
             }
+        }
+    }
+
+    /// The Markdown editor's live preview, or the Yjs editor's Markdown source (read-only).
+    @ViewBuilder
+    private var sidePane: some View {
+        if backend.isLive {
+            ScrollView {
+                Text(backend.markdown)
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("doc-markdown-source")
+        } else {
+            ScrollView {
+                MarkdownDocumentView(backend.markdown) { NSWorkspace.shared.open($0) }
+                    .padding(16)
+            }
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("doc-preview")
+        }
+    }
+
+    // MARK: Comments
+
+    private func loadComments() async {
+        if let loaded = try? await session.documents.comments(backend.documentID, includeResolved: false) { comments = loaded }
+    }
+
+    private func showComments() {
+        backend.showComments(comments) { id in
+            inspector = .comments
+            focusedComment = id
         }
     }
 
@@ -338,8 +462,14 @@ struct DocumentEditorView: View {
         await action.run(work)
     }
 
+    private func sendSelection() {
+        let source = formatter.selectedSource
+        guard !source.isEmpty else { return }
+        sendSource = .selection(source)
+    }
+
     private func startRename() {
-        draftTitle = editor.document?.title ?? ""
+        draftTitle = backend.document?.title ?? ""
         renaming = true
     }
 
@@ -347,32 +477,32 @@ struct DocumentEditorView: View {
         let title = draftTitle.trimmingCharacters(in: .whitespaces)
         guard !title.isEmpty else { return }
         await perform {
-            editor.updateMetadata(try await session.documents.update(editor.documentID, title: title))
+            backend.updateMetadata(try await session.documents.update(backend.documentID, title: title))
             renaming = false
             onChanged()
         }
     }
 
     private func refreshMetadata() async {
-        if let document = try? await session.documents.document(editor.documentID) { editor.updateMetadata(document) }
+        if let document = try? await session.documents.document(backend.documentID) { backend.updateMetadata(document) }
         onChanged()
     }
 
     private func exportText(_ format: String) async {
-        await editor.flush()
+        await backend.flush()
         await perform {
-            guard case .text(let text) = try await session.documents.export(editor.documentID, format: format) else { return }
-            let name = editor.document?.title ?? "Document"
+            guard case .text(let text) = try await session.documents.export(backend.documentID, format: format) else { return }
+            let name = backend.document?.title ?? "Document"
             try ExportSaver.save(text: text, suggestedName: "\(name).\(format)", type: format == "html" ? .html : UTType(filenameExtension: "md") ?? .plainText)
         }
     }
 
     private func exportPDF() async {
-        await editor.flush()
-        let title = editor.document?.title ?? "Document"
+        await backend.flush()
+        let title = backend.document?.title ?? "Document"
         await perform {
             _ = try await jobs.run(title) {
-                guard case .job(let id) = try await session.documents.export(editor.documentID, format: "pdf") else {
+                guard case .job(let id) = try await session.documents.export(backend.documentID, format: "pdf") else {
                     throw ILError(kind: .unexpected, message: "The PDF export didn't start.")
                 }
                 return id
@@ -383,13 +513,13 @@ struct DocumentEditorView: View {
     /// Native print of the rendered document (the print panel includes Save as PDF).
     private func print() {
         let width: CGFloat = 540
-        let hosting = NSHostingView(rootView: MarkdownDocumentView(editor.text).padding(24).frame(width: width).environment(\.colorScheme, .light))
+        let hosting = NSHostingView(rootView: MarkdownDocumentView(backend.markdown).padding(24).frame(width: width).environment(\.colorScheme, .light))
         hosting.frame = NSRect(origin: .zero, size: NSSize(width: width, height: max(hosting.fittingSize.height, 100)))
         let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo()
         info.horizontalPagination = .fit
         info.verticalPagination = .automatic
         let operation = NSPrintOperation(view: hosting, printInfo: info)
-        operation.jobTitle = editor.document?.title ?? "Document"
+        operation.jobTitle = backend.document?.title ?? "Document"
         operation.run()
     }
 
@@ -405,95 +535,57 @@ struct DocumentEditorView: View {
     private func uploadImage(_ file: URL, alt: String) async {
         await perform {
             let data = try Data(contentsOf: file)
-            let id = try await session.media.upload(data, filename: file.lastPathComponent,
-                                                    contentType: MediaService.contentType(for: file), purpose: "document")
-            if !alt.isEmpty { try await session.media.setAltText(id, alt) }
-            let item = try await session.media.waitUntilReady(id)
-            guard let url = item.url, item.isReady else { throw ILError(kind: .unexpected, message: "The image couldn't be processed.") }
-            controller.insertImage(alt: alt, url: url)
+            let url = try await DocumentImageUpload.upload(session: session, data: data, filename: file.lastPathComponent,
+                                                           contentType: MediaService.contentType(for: file), alt: alt)
+            formatter.insertImage(alt: alt, url: url)
         }
     }
 }
 
-/// Alt text for an inserted image.
-struct AltTextPrompt: View {
-    @Binding var alt: String
-    let done: (Bool) -> Void
+/// Uploads an image for a document (`purpose: "document"`, spec 7.3) and returns its URL.
+enum DocumentImageUpload {
+    @MainActor
+    static func upload(session: Session, data: Data, filename: String, contentType: String, alt: String) async throws -> String {
+        let id = try await session.media.upload(data, filename: filename, contentType: contentType, purpose: "document")
+        if !alt.isEmpty { try await session.media.setAltText(id, alt) }
+        let item = try await session.media.waitUntilReady(id)
+        guard let url = item.url, item.isReady else { throw ILError(kind: .unexpected, message: "The image couldn't be processed.") }
+        return url
+    }
+}
+
+/// ⌘K over the Yjs editor: add, edit or remove a link.
+struct LinkSheet: View {
+    enum Result { case set(String), remove, cancel }
+    @State var url: String
+    let isEditing: Bool
+    let done: (Result) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Describe this image").font(.headline)
-            TextField("Alt text", text: $alt, axis: .vertical)
-                .lineLimit(2...4)
-                .accessibilityIdentifier("image-alt")
-            Text("Alt text helps people who use screen readers.").font(.caption).foregroundStyle(.secondary)
+            Text(isEditing ? "Edit Link" : "Add Link").font(.headline)
+            TextField("https://", text: $url)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { submit() }
+                .accessibilityIdentifier("link-url")
             HStack {
+                if isEditing {
+                    Button("Remove Link", role: .destructive) { done(.remove) }.accessibilityIdentifier("link-remove")
+                }
                 Spacer()
-                Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction)
-                Button("Insert") { done(true) }.keyboardShortcut(.defaultAction).accessibilityIdentifier("image-insert")
+                Button("Cancel") { done(.cancel) }.keyboardShortcut(.cancelAction)
+                Button(isEditing ? "Update" : "Add") { submit() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(LinkInput.normalized(url) == nil)
+                    .accessibilityIdentifier("link-save")
             }
         }
         .padding()
         .frame(width: 380)
     }
-}
 
-/// The merge sheet: Keep mine / Take theirs / Merge manually (7.3).
-struct MergeSheet: View {
-    let conflict: DocumentEditor.Conflict
-    let resolve: (DocumentEditor.Resolution) -> Void
-    @State private var manual: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("This document changed elsewhere").font(.title3.bold())
-            Text(conflict.message + " Choose what to keep before saving again.").foregroundStyle(.secondary)
-            if let manual {
-                TextEditor(text: Binding(get: { manual }, set: { self.manual = $0 }))
-                    .font(.body.monospaced())
-                    .frame(minHeight: 260)
-                    .accessibilityIdentifier("merge-editor")
-                HStack {
-                    Button("Back") { self.manual = nil }
-                    Spacer()
-                    Button("Use This Text") { resolve(.merged(manual)) }
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("merge-use")
-                }
-            } else {
-                HStack(alignment: .top, spacing: 12) {
-                    column("Your version", conflict.mine)
-                    column("Their version", conflict.theirs)
-                }
-                .frame(minHeight: 240)
-                HStack {
-                    Button("Merge Manually…") { manual = conflict.mergeDraft }.accessibilityIdentifier("merge-manual")
-                    Spacer()
-                    Button("Take Theirs") { resolve(.takeTheirs) }.accessibilityIdentifier("merge-take-theirs")
-                    Button("Keep Mine") { resolve(.keepMine) }
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("merge-keep-mine")
-                }
-            }
-        }
-        .padding()
-        .frame(minWidth: 640, minHeight: 380)
-        .interactiveDismissDisabled()
-        .accessibilityIdentifier("merge-sheet")
+    private func submit() {
+        guard let value = LinkInput.normalized(url) else { return }
+        done(.set(value))
     }
-
-    private func column(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading) {
-            Text(title).font(.headline)
-            ScrollView { Text(text).font(.body.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                .padding(6)
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
-        }
-    }
-}
-
-/// Identifiable wrapper for presenting Send to….
-struct SendSourceBox: Identifiable {
-    let source: SendSource
-    var id: String { "\(source)" }
 }

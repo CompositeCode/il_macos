@@ -95,4 +95,10 @@ if FileManager.default.fileExists(atPath: yrsXCFramework.path) {
         mock.dependencies.append("ILDocModel")
         mock.swiftSettings = (mock.swiftSettings ?? []) + [.define("IL_YRS")]
     }
+    // D-22: the document window edits through Yjs when the engine is built in; without it the
+    // Markdown editor (D-2 with the live-edit guard) is the fallback.
+    if let documents = package.targets.first(where: { $0.name == "ILDocumentsFeature" }) {
+        documents.dependencies += ["ILDocEditor", "ILDocModel"]
+        documents.swiftSettings = (documents.swiftSettings ?? []) + [.define("IL_YRS")]
+    }
 }
