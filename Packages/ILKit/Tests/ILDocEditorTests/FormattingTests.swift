@@ -173,16 +173,12 @@ struct FormattingTests {
         let bridge = try DocumentModelBridge(document: try await sync.open())
         bridge.select(NSRange(location: 11, length: 0))
         bridge.textView.insertText(" and more", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await Task.sleep(for: .milliseconds(80))
+        #expect(await eventually { !sync.hasUnsentChanges })
         #expect(try await s.documents.document(created.id).markdown?.hasPrefix("First draft and more") == true)
 
         #expect(try await s.documents.restoreVersion(created.id, versionID: named.id))
-        var restored = false
-        for _ in 0..<50 where !restored {
-            try await Task.sleep(for: .milliseconds(20))
-            restored = bridge.tree == doc(p("First draft"))
-        }
-        #expect(restored, "the server's rewrite comes through doc.update and merges into the open editor")
+        #expect(await eventually { bridge.tree == doc(p("First draft")) },
+                "the server's rewrite comes through doc.update and merges into the open editor")
         #expect(sync.reloads == 0)
         await sync.close()
     }
