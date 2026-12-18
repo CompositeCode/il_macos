@@ -208,13 +208,92 @@ final class ListsUITests: XCTestCase {
         XCTAssertTrue(app.element("folder-row-Projects").waitForExistence(timeout: 10))
     }
 
-    func testNewListOffersTemplatesAndGitHubConnect() {
+    func testNewListOffersTemplatesAndGitHubOrganisations() {
         let app = openLists()
         app.element("lists-new").click()
         XCTAssertTrue(app.element("new-list-sheet").waitForExistence(timeout: 5))
         app.radioGroups["new-list-tab"].radioButtons["From a template"].click()
         XCTAssertTrue(app.element("template-Task tracker").waitForExistence(timeout: 10))
         app.radioGroups["new-list-tab"].radioButtons["GitHub issues"].click()
-        XCTAssertTrue(app.element("github-connect").waitForExistence(timeout: 10), "Ada has no GitHub account connected")
+        // Ada's mock account has GitHub connected, with two organisations.
+        let org = app.popUpButtons["github-org"]
+        XCTAssertTrue(org.waitForExistence(timeout: 10))
+        org.click()
+        app.menuItems["analytical-society"].click()
+        let repo = app.popUpButtons["github-repo"]
+        XCTAssertTrue(repo.waitForExistence(timeout: 10))
+        repo.click()
+        XCTAssertFalse(app.menuItems["analytical-society/website"].exists, "repositories without issues aren't offered")
+        app.menuItems["analytical-society/minutes"].click()
+        waitForLabel(app.textFields["new-list-title"], containing: "minutes")
+        XCTAssertTrue(app.buttons["new-list-create"].isEnabled)
+    }
+
+    func testGroupedTableShowsCollapsibleHeaders() {
+        let app = openLists()
+        openList(app)
+        app.element("list-group").click()
+        app.menuItems["group-status"].click()
+        let done = app.element("grid-group-Done")
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "a header per status value")
+        XCTAssertTrue(app.element("grid-group-Reading").exists)
+        waitForLabel(done, containing: "2 rows")
+        done.click()
+        waitForLabel(done, containing: "collapsed")
+        // Arrow keys move between rows and never land on a header.
+        let grid = app.tables["data-grid"]
+        grid.cells.element(boundBy: 0).click()
+        grid.typeKey(.downArrow, modifierFlags: [])
+        grid.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertEqual(grid.tableRows.matching(NSPredicate(format: "selected == true")).count, 1)
+    }
+
+    func testCalendarWeekView() {
+        let app = openLists()
+        openList(app)
+        app.element("list-view-picker").click()
+        app.menuItems["view-new"].hover()
+        app.menuItems["view-new-calendar"].click()
+        XCTAssertTrue(app.textFields["view-name"].waitForExistence(timeout: 5))
+        app.buttons["view-name-sheet-submit"].click()
+        XCTAssertTrue(app.element("calendar-month-grid").waitForExistence(timeout: 10))
+        app.radioGroups["calendar-range"].radioButtons["Week"].click()
+        XCTAssertTrue(app.element("calendar-week-grid").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("calendar-allday-0").exists, "date fields go in the all-day lane")
+        XCTAssertTrue(app.element("calendar-day-6").exists)
+        app.element("calendar-next").click()
+        app.element("calendar-previous").click()
+        app.radioGroups["calendar-range"].radioButtons["Month"].click()
+        XCTAssertTrue(app.element("calendar-month-grid").waitForExistence(timeout: 5))
+    }
+
+    func testPersonPickerInTheAddRowForm() {
+        let app = openLists()
+        openList(app)
+        // Add a Person field.
+        app.buttons["list-fields"].click()
+        XCTAssertTrue(app.element("fields-sheet").waitForExistence(timeout: 5))
+        app.buttons["fields-add"].click()
+        let label = app.textFields["field-label"]
+        label.click()
+        label.typeText("Recommended by")
+        app.popUpButtons["field-type"].click()
+        app.menuItems["Person"].click()
+        app.buttons["field-save"].click()
+        XCTAssertTrue(app.element("field-row-recommended_by").waitForExistence(timeout: 10))
+        app.buttons["fields-done"].click()
+
+        app.buttons["list-add-row"].click()
+        XCTAssertTrue(app.element("row-form").waitForExistence(timeout: 5))
+        app.buttons["reference-choose-recommended_by"].click()
+        XCTAssertTrue(app.element("person-picker").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("person-picker-grace").waitForExistence(timeout: 10), "people Ada follows are offered first")
+        let search = app.textFields["person-picker-search"]
+        search.click()
+        search.typeText("grace")
+        app.element("person-picker-grace").click()
+        XCTAssertTrue(app.element("person-picker").waitForNonExistence(timeout: 5), "a single choice closes the picker")
+        waitForLabel(app.element("row-field-recommended_by"), containing: "Grace Hopper")
+        app.buttons["row-form-cancel"].click()
     }
 }
