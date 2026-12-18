@@ -64,6 +64,10 @@ public struct MessageRow: View {
         HStack(alignment: .top, spacing: 10) {
             AvatarView(name: message.author?.displayName ?? "?", size: 36)
                 .onTapGesture { if let handle = message.author?.handle { actions.openProfile(handle) } }
+                // The avatar is the message's drag handle: drop it on a list or document to Send to… there.
+                .sendToDraggable(.message(message.id), isEnabled: !message.deleted && message.status != "deleted",
+                                 title: String(message.content.prefix(60)))
+                .help("Drag onto a list or document to send this message there")
             VStack(alignment: .leading, spacing: 6) {
                 header
                 if message.deleted || message.status == "deleted" {

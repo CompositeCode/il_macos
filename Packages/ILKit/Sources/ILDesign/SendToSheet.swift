@@ -23,9 +23,18 @@ public struct SendToSheet: View {
     @State private var result: SendResult?
     @State private var action = ActionState()
 
+    @State private var preselectedTitle: String?
+
     public init(source: SendSource, open: @escaping (String) -> Void = { _ in }) {
         self.source = source
         self.open = open
+    }
+
+    /// Opens with a destination already chosen (dropping onto a list or document, SPECIFICATION.md 12).
+    public init(source: SendSource, destination: SendDestination, open: @escaping (String) -> Void = { _ in }) {
+        self.source = source
+        self.open = open
+        _destination = State(initialValue: destination)
     }
 
     public var body: some View {
@@ -44,6 +53,7 @@ public struct SendToSheet: View {
         .task {
             recentLists = (try? await session.lists.lists()) ?? []
             recentDocs = (try? await session.documents.list(scope: .mine).items) ?? []
+            preselectedTitle = await titleOfDestination()
         }
     }
 
@@ -58,11 +68,16 @@ public struct SendToSheet: View {
                 choice("Message draft", .newMessage)
                 choice("List and document", .newListAndDocument)
             }
+            if let preselectedTitle {
+                Label("Into “\(preselectedTitle)”", systemImage: destination.target == "list" ? "tablecells" : "doc.richtext")
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("send-to-destination")
+            }
             TextField("Search lists and documents, or paste a link", text: $search).accessibilityIdentifier("send-to-search")
             List {
                 Section("Lists") {
                     ForEach(recentLists.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || search.contains($0.id) }.prefix(8)) { list in
-                        Button(list.title) { destination = .intoList(id: list.id) }
+                        Button(list.title) { destination = .intoList(id: list.id); preselectedTitle = nil }
                             .buttonStyle(.plain)
                             .fontWeight(destination == .intoList(id: list.id) ? .semibold : .regular)
                             .accessibilityIdentifier("send-to-list-\(list.title)")
@@ -70,7 +85,7 @@ public struct SendToSheet: View {
                 }
                 Section("Documents") {
                     ForEach(recentDocs.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || search.contains($0.id) }.prefix(8)) { doc in
-                        Button(doc.title) { destination = .intoDocument(id: doc.id, afterHeading: nil) }
+                        Button(doc.title) { destination = .intoDocument(id: doc.id, afterHeading: nil); preselectedTitle = nil }
                             .buttonStyle(.plain)
                             .fontWeight(isDoc(doc.id) ? .semibold : .regular)
                             .accessibilityIdentifier("send-to-doc-\(doc.title)")
@@ -90,8 +105,22 @@ public struct SendToSheet: View {
         }
     }
 
+    /// The chosen list's or document's title, when it isn't among the recent ones shown.
+    private func titleOfDestination() async -> String? {
+        switch destination {
+        case .intoList(let id):
+            if let known = recentLists.first(where: { $0.id == id }) { return known.title }
+            return try? await session.lists.list(id).title
+        case .intoDocument(let id, _):
+            if let known = recentDocs.first(where: { $0.id == id }) { return known.title }
+            return try? await session.documents.document(id).title
+        default:
+            return nil
+        }
+    }
+
     private func choice(_ title: String, _ value: SendDestination) -> some View {
-        Toggle(title, isOn: Binding(get: { destination == value }, set: { if $0 { destination = value } }))
+        Toggle(title, isOn: Binding(get: { destination == value }, set: { if $0 { destination = value; preselectedTitle = nil } }))
             .toggleStyle(.button)
             .accessibilityIdentifier("send-to-new-\(value.target)")
     }

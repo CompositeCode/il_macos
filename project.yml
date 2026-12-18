@@ -47,6 +47,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.interlinedlist.macos
             CFBundleURLSchemes: [interlinedlist]
+        # Messages, rows and lists dragged onto a list or document start Send to… (SPECIFICATION.md 12).
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.interlinedlist.macos.send-item
+            UTTypeDescription: InterlinedList item to send
+            UTTypeConformsTo: [public.data]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.interlinedlist.macos

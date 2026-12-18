@@ -206,6 +206,23 @@ struct GridGroupingTests {
         #expect(recorder.commits.first?.0 == 3)
     }
 
+    @Test func rowsDragOutByDataIndexAndHeadersDont() {
+        let (grid, window, _) = makeGroupedGrid()
+        defer { window.close() }
+        var asked: [Int] = []
+        grid.actions.dragItem = { index in
+            asked.append(index)
+            let item = NSPasteboardItem()
+            item.setString("row \(index)", forType: .string)
+            return item
+        }
+        #expect(grid.tableView(grid.tableView, pasteboardWriterForRow: 0) == nil, "a header isn't a row")
+        #expect(grid.tableView(grid.tableView, pasteboardWriterForRow: 4) != nil)
+        #expect(asked == [2])
+        grid.actions.dragItem = nil
+        #expect(grid.tableView(grid.tableView, pasteboardWriterForRow: 4) == nil, "no drag without an owner hook")
+    }
+
     @Test func customEditorsGetTheCellAndCommitByDataIndex() {
         let (grid, window, recorder) = makeGroupedGrid()
         defer { window.close() }

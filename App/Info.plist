@@ -39,5 +39,18 @@
 	<string>15.0</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Composite Code LLC</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>InterlinedList item to send</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.interlinedlist.macos.send-item</string>
+		</dict>
+	</array>
 </dict>
 </plist>

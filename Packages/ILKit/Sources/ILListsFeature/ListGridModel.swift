@@ -3,6 +3,7 @@ import ILCore
 import ILGrid
 import Observation
 import OSLog
+import UniformTypeIdentifiers
 
 private let logger = Logger(subsystem: "app.interlinedlist.mac", category: "ListGrid")
 
@@ -125,8 +126,17 @@ final class ListGridModel {
             focusChanged: { [weak self] row, key in
                 guard let self else { return }
                 onFocus?(row.flatMap { self.cache.row(at: $0) }.map(RowItem.init), key)
-            }
+            },
+            dragItem: { [weak self] index in self?.dragItem(forRowAt: index) }
         )
+    }
+
+    /// A row on the drag pasteboard (Send to… by dragging rows onto a list or document, SPECIFICATION.md 12).
+    func dragItem(forRowAt index: Int) -> NSPasteboardItem? {
+        guard let row = cache.row(at: index), let data = try? SendDragItem.row(row.id, listID: listID).pasteboardData() else { return nil }
+        let item = NSPasteboardItem()
+        item.setData(data, forType: NSPasteboard.PasteboardType(UTType.interlinedListSendItem.identifier))
+        return item
     }
 
     /// Header clicks change the sort; the window saves it to the view.

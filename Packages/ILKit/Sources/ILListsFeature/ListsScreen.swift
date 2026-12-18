@@ -171,6 +171,9 @@ public struct ListsScreen: View {
         } message: {
             Text("Its lists and subfolders move to the folder above it.")
         }
+        .sendToDropHost { route in
+            if route.hasPrefix("/lists/"), let id = route.split(separator: "/").last { open(String(id)) }
+        }
         .accessibilityIdentifier("lists-screen")
     }
 
@@ -363,6 +366,8 @@ public struct ListsScreen: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 1) { if model.scope != .trash { open(list.id) } }
         .contextMenu { listMenu(list) }
+        .sendToDraggable(.list(list.id), isEnabled: model.scope != .trash, title: list.title)
+        .sendToDropTarget(.intoList(id: list.id), isEnabled: model.scope != .trash && list.canEditRows)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("list-card-\(list.title)")
@@ -395,7 +400,11 @@ public struct ListsScreen: View {
 
     private var table: some View {
         Table(model.lists, selection: $gridSelection) {
-            TableColumn("Title") { list in Text(list.title).accessibilityIdentifier("lists-grid-\(list.title)") }
+            TableColumn("Title") { list in
+                Text(list.title)
+                    .sendToDraggable(.list(list.id), isEnabled: model.scope != .trash, title: list.title)
+                    .accessibilityIdentifier("lists-grid-\(list.title)")
+            }
             TableColumn("Rows") { list in Text("\(list.rowCount)").monospacedDigit() }.width(60)
             TableColumn("Visibility") { list in visibilityBadge(list.visibility) }.width(110)
             TableColumn("Role") { list in Text((list.myRole ?? "owner").capitalized) }.width(80)
@@ -422,6 +431,8 @@ public struct ListsScreen: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { if model.scope != .trash { open(node.list.id) } }
                 .contextMenu { listMenu(node.list) }
+                .sendToDraggable(.list(node.list.id), isEnabled: model.scope != .trash, title: node.list.title)
+                .sendToDropTarget(.intoList(id: node.list.id), isEnabled: model.scope != .trash && node.list.canEditRows)
                 .accessibilityIdentifier("lists-tree-\(node.list.title)")
             }
         }

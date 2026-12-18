@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import UniformTypeIdentifiers
 import ILMock
 import Testing
 @testable import ILCore
@@ -80,6 +82,19 @@ struct ReferenceTests {
         await resolver.waitUntilIdle()
         _ = resolver.display(.string("u_missing"), field: picked)
         #expect(resolver.lookups == lookups + 1)
+    }
+
+    @Test func gridRowsDragAsSendToItems() async throws {
+        let session = try await signedIn(mock)
+        let list = try await readingLog(session)
+        let model = ListGridModel(listID: list.id, api: session.lists, configuration: immediatePaging)
+        model.start()
+        await model.cache.waitUntilIdle()
+        let row = try #require(model.cache.row(at: 1))
+        let item = try #require(model.dragItem(forRowAt: 1))
+        let data = try #require(item.data(forType: NSPasteboard.PasteboardType(UTType.interlinedListSendItem.identifier)))
+        #expect(try JSONDecoder().decode(SendDragItem.self, from: data) == .row(row.id, listID: list.id))
+        #expect(model.dragItem(forRowAt: 99) == nil, "rows that haven't loaded can't be dragged")
     }
 
     @Test func theAddRowFormDefaultsAPersonFieldToTheCurrentPerson() async throws {

@@ -47,6 +47,9 @@ public struct ListWindow: View {
                 banners
                 HStack(spacing: 0) {
                     content(list).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Drop messages, rows from other lists, or lists on the open window to add them here.
+                        .sendToDropTarget(.intoList(id: list.id), isEnabled: list.canEditRows)
+                        .sendToDropHost { route in if route.hasPrefix("/lists/"), let id = route.split(separator: "/").last { openList?(String(id)) } }
                     if showsInspector {
                         Divider()
                         ListInspector(model: model, row: inspectorRow) { conflict = $0 }
@@ -63,7 +66,6 @@ public struct ListWindow: View {
             }
         }
         .frame(minWidth: 720, minHeight: 420)
-        .environment(model.references)
         .navigationTitle(model.list?.title ?? "List")
         .task {
             if jobs == nil { jobs = JobRunner(session: session) }
@@ -102,6 +104,8 @@ public struct ListWindow: View {
             }
             .accessibilityIdentifier("view-delete-confirm")
         }
+        // Outermost, so the sheets (Add row) share the window's cached names too.
+        .environment(model.references)
         .accessibilityIdentifier("list-window")
     }
 
