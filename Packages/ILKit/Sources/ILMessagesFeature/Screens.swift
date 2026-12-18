@@ -106,6 +106,8 @@ public struct TimelineScreen: View {
     @Environment(Session.self) private var session
     let navigation: MessageNavigation
     @State private var tab: TimelineTab = .following
+    @State private var orgTab = false
+    @State private var orgID: String?
     @State private var model: MessageListModel?
     @State private var composing = false
     @State private var listener: UUID?
@@ -131,11 +133,23 @@ public struct TimelineScreen: View {
         .navigationTitle("Home")
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Timeline", selection: $tab) {
-                    ForEach(TimelineTab.allCases) { Text($0.title).tag($0) }
+                HStack {
+                    Picker("Timeline", selection: Binding(get: { orgTab ? "org" : tab.rawValue }, set: { value in
+                        if value == "org" { orgTab = true; orgID = orgID ?? session.organizations.first?.id }
+                        else { orgTab = false; tab = TimelineTab(rawValue: value) ?? .following }
+                    })) {
+                        ForEach(TimelineTab.allCases) { Text($0.title).tag($0.rawValue) }
+                        if !session.organizations.isEmpty { Text("Org").tag("org") }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("timeline-tabs")
+                    if orgTab && session.organizations.count > 1 {
+                        Picker("Organization", selection: $orgID) {
+                            ForEach(session.organizations, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        .fixedSize()
+                    }
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("timeline-tabs")
             }
             ToolbarItem {
                 Button { composing = true } label: { Label("New Message", systemImage: "square.and.pencil") }
@@ -156,10 +170,16 @@ public struct TimelineScreen: View {
             await model.reload()
             listener = session.hub.listen("timeline.new") { _ in model.newCount += 1 }
         }
-        .onChange(of: tab) { _, tab in
+        .onChange(of: "\(orgTab ? "org:\(orgID ?? "")" : tab.rawValue)") { _, _ in
             guard let model else { return }
             let messages = session.messages
-            model.replaceLoader { cursor in try await messages.timeline(tab, cursor: cursor) }
+            let orgs = session.orgs
+            if orgTab, let orgID {
+                model.replaceLoader { cursor in try await orgs.feed(orgID, cursor: cursor) }
+            } else {
+                let tab = tab
+                model.replaceLoader { cursor in try await messages.timeline(tab, cursor: cursor) }
+            }
             Task { await model.reload() }
         }
         .onDisappear { if let listener { session.hub.stopListening(listener) } }

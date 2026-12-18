@@ -36,6 +36,7 @@ struct MockMessage {
     var parentID: String?
     var rootID: String?
     var subjectID: String?
+    var orgID: String?
     var createdAt: Date
     var publishedAt: Date?
     var scheduledAt: Date?
@@ -101,6 +102,10 @@ final class MockState: @unchecked Sendable {
     var messages: [MockMessage] = []
     var notifications: [MockNotification] = []
     var settings: [String: [String: JSONValue]] = [:]
+    /// Organizations: id → name, and id → member → "active" | "pending"; roles separately.
+    var orgs: [String: (name: String, description: String?)] = [:]
+    var orgMembers: [String: [String: String]] = [:]
+    var orgRoles: [String: [String: String]] = [:]
     var now = Date(timeIntervalSince1970: 1_797_000_000) // fixed clock for stable screenshots
     let termsVersion = "2026-12-07"
 
@@ -132,6 +137,17 @@ final class MockState: @unchecked Sendable {
         follows.insert("\(linus)>\(ada)")
         let mary = addUser(handle: "mary", name: "Mary Somerville", email: "mary.s@example.com", bio: "Connexion of the physical sciences.")
         followRequests.insert("\(mary)>\(hedy)") // Hedy (private) has a request waiting
+
+        let society = "org_0ANALYTICAL0SOCIETY0000000"
+        orgs[society] = ("Analytical Society", "Engines, poetry and punch cards.")
+        orgMembers[society] = [ada: "active", grace: "active"]
+        orgRoles[society] = [ada: "org_admin", grace: "member"]
+        let club = "org_0DIFFERENCE0ENGINE0CLUB00"
+        orgs[club] = ("Difference Engine Club", nil)
+        orgMembers[club] = [linus: "active", ada: "pending"]
+        orgRoles[club] = [linus: "org_admin", ada: "member"]
+        let orgPost = post(by: grace, "Society meeting moved to Thursday.", visibility: "org")
+        if let index = messages.firstIndex(where: { $0.id == orgPost }) { messages[index].orgID = society }
 
         let first = post(by: grace, "Debugging tip: if it moved, it might be a moth. #history", tags: ["history"])
         _ = post(by: linus, "Chemistry is the study of bonds you can't see. #science", tags: ["science"])
@@ -197,6 +213,7 @@ final class MockState: @unchecked Sendable {
         switch message.visibility {
         case "public": return true
         case "followers": return message.authorID == viewer || isFollowing(viewer, message.authorID)
+        case "org": return message.orgID.map { orgMembers[$0]?[viewer] == "active" } ?? false
         default: return message.authorID == viewer
         }
     }

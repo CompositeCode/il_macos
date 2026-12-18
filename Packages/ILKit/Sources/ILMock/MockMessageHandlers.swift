@@ -19,6 +19,7 @@ extension MockInterlinedList {
             default:
                 return message.authorID == me || state.isFollowing(me, message.authorID)
                     || !followedTags.isDisjoint(with: message.tags.map { $0.lowercased() })
+                    || message.orgID != nil
             }
         }
         return .ok(state.page(sortedJSON(items, me: me), cursor: call.query["cursor"], limit: call.int("limit") ?? 30))
@@ -71,6 +72,11 @@ extension MockInterlinedList {
             }
         }
         if kind == "quote" { message.subjectID = call.string("subject_id") }
+        if message.visibility == "org" {
+            guard let org = call.string("org_id") else { return .error(422, "org_id_required", "Choose an organization.") }
+            guard state.orgMembers[org]?[me] == "active" else { return .error(403, "not_org_member", "You're not a member of that organization.") }
+            message.orgID = org
+        }
         if let scheduled = ISO8601.date(call.string("scheduled_at")) {
             message.status = "scheduled"
             message.scheduledAt = scheduled

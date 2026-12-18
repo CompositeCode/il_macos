@@ -32,8 +32,11 @@ public struct ComposerView: View {
     @State private var threadParts: [String] = []
     @State private var pickingFiles = false
 
-    public init(mode: Mode = .post, onPosted: @escaping (MessageItem) -> Void = { _ in }) {
+    let defaultOrgID: String?
+
+    public init(mode: Mode = .post, defaultOrgID: String? = nil, onPosted: @escaping (MessageItem) -> Void = { _ in }) {
         self.mode = mode
+        self.defaultOrgID = defaultOrgID
         self.onPosted = onPosted
     }
 
@@ -183,6 +186,11 @@ public struct ComposerView: View {
 
     private func prefill() {
         visibility = session.settings?.resolved.defaultVisibility?.rawValue ?? "public"
+        if let defaultOrgID {
+            // In an organization's feed the composer posts to that organization.
+            visibility = "org"
+            orgID = defaultOrgID
+        }
         switch mode {
         case .reply(let parent):
             visibility = parent.visibility == "org" ? "org" : parent.visibility

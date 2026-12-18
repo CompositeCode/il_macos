@@ -13,6 +13,7 @@ public enum SidebarItem: Hashable, Sendable {
     case notifications
     case directMessages(startWith: String?)
     case blog(mine: Bool)
+    case organizations
     case profile(String)
     case tag(String)
     case search(String)

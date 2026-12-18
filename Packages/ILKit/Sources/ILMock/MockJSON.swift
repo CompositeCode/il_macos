@@ -73,7 +73,7 @@ extension MockState {
         let author = users[message.authorID]
         var json: [String: JSONValue] = [
             "id": .string(message.id), "kind": .string(message.kind), "author": authorJSON(message.authorID),
-            "visibility": .string(message.visibility), "org_id": nil, "status": .string(message.status),
+            "visibility": .string(message.visibility), "org_id": .optional(message.orgID), "status": .string(message.status),
             "content": .string(message.status == "deleted" ? "" : message.content),
             "content_warning": .optional(message.contentWarning),
             "tags": .array(message.tags.map { ["tag": .string($0.lowercased()), "display": .string($0)] }),

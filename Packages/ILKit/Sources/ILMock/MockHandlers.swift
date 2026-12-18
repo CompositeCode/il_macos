@@ -87,7 +87,7 @@ extension MockInterlinedList {
             return .noContent
         default:
             // Feature areas keep their routes in their own files (MockDMHandlers.swift, …).
-            for table in [handleDirectMessages, handleDocuments, handleLists, handleMisc, handleAccount] {
+            for table in [handleDirectMessages, handleDocuments, handleLists, handleMisc, handleAccount, handleOrgs] {
                 if let reply = table(call, me) { return reply }
             }
             return .error(501, "not_implemented", "The mock API doesn't implement \(call.operationID) yet.")
@@ -214,7 +214,10 @@ extension MockInterlinedList {
         ]
         return [
             "access": "active", "plan": .string(user.plan), "roles": [], "permissions": [], "standing": "active",
-            "email_verified": .bool(verified), "limits": limits, "can": .object(can), "denials": .object(denials), "orgs": [],
+            "email_verified": .bool(verified), "limits": limits, "can": .object(can), "denials": .object(denials),
+            "orgs": .array(state.orgMembers.filter { $0.value[me] == "active" }.keys.sorted().map { id in
+                ["id": .string(id), "name": .string(state.orgs[id]?.name ?? ""), "role": .string(state.orgRoles[id]?[me] ?? "member")]
+            }),
         ]
     }
 

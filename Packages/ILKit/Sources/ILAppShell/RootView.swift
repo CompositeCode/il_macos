@@ -4,6 +4,7 @@ import ILCore
 import ILDesign
 import ILMessagesFeature
 import ILNotificationsFeature
+import ILOrganizationsFeature
 import ILPeopleFeature
 import ILSettingsFeature
 import SwiftUI
@@ -144,6 +145,10 @@ struct MainView: View {
         case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
         case .followRequests: FollowRequestsScreen(openProfile: { app.router.selection = .profile($0) })
         case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
+        case .organizations:
+            OrganizationsScreen(openRoute: { app.router.open(route: $0) }) { org in
+                OrgFeedList(org: org, navigation: navigation)
+            }
         case .blog(let mine): BlogScreen(mine: mine) { app.router.open(route: $0) }.id(mine)
         case .directMessages(let userID):
             DirectMessagesScreen(openProfile: { app.router.selection = .profile($0) }, badge: dmBadge, startConversationWith: userID)
@@ -155,6 +160,37 @@ struct MainView: View {
                           message: { app.router.selection = .directMessages(startWith: $0.id) }) { person, tab in
                 ProfilePostsList(person: person, kind: tab, navigation: navigation)
             }
+        }
+    }
+}
+
+/// An organization's feed with a composer that posts to it.
+struct OrgFeedList: View {
+    @Environment(Session.self) private var session
+    let org: OrgItem
+    let navigation: MessageNavigation
+    @State private var model: MessageListModel?
+    @State private var composing = false
+
+    var body: some View {
+        Group {
+            if let model {
+                MessageListView(model: model, navigation: navigation, emptyTitle: "No posts yet", emptyImage: "building.2", header: {
+                    Button("Post to \(org.name)…") { composing = true }.accessibilityIdentifier("org-compose")
+                })
+            } else {
+                ProgressView().frame(maxHeight: .infinity)
+            }
+        }
+        .sheet(isPresented: $composing) {
+            ComposerView(mode: .post, defaultOrgID: org.id) { posted in model?.insertAtTop(posted) }
+        }
+        .task {
+            let orgs = session.orgs
+            let id = org.id
+            let model = MessageListModel { cursor in try await orgs.feed(id, cursor: cursor) }
+            self.model = model
+            await model.reload()
         }
     }
 }
@@ -218,6 +254,10 @@ struct Sidebar: View {
                 Label("Messages", systemImage: "bubble.left.and.bubble.right").tag(SidebarItem.directMessages(startWith: nil))
                     .badge(dmBadge.unread)
                     .accessibilityIdentifier("sidebar-messages-dm")
+            }
+            Section("Organizations") {
+                Label("Organizations", systemImage: "building.2").tag(SidebarItem.organizations)
+                    .accessibilityIdentifier("sidebar-organizations")
             }
             Section("Blog") {
                 Label("InterlinedList Blog", systemImage: "newspaper").tag(SidebarItem.blog(mine: false)).accessibilityIdentifier("sidebar-blog")
