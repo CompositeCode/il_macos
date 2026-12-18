@@ -63,6 +63,12 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     public var onSendSelection: (() -> Void)?
     /// ⌘K or the toolbar's link button: the host asks for a URL and calls `setLink`.
     public var onRequestLink: (() -> Void)?
+    /// A click on an ordered list's number: the host asks for a new start and calls the closure
+    /// (default: a small popover at the number).
+    public var onRequestListStart: ((_ current: Int, _ set: @escaping (Int) -> Void) -> Void)?
+    /// Messages, rows or lists dropped on the document (`SendDragItem` JSON), with the heading above
+    /// the drop point: the host starts Send to… into this document (spec 7.3, 12).
+    public var onSendItemsDropped: ((_ items: [Data], _ afterHeading: String?) -> Void)?
     /// A click on a highlighted comment quote: the host focuses its thread.
     public var onCommentClicked: ((String) -> Void)?
     /// Comment quotes to highlight (`setCommentQuotes`) and what they resolved to.
@@ -84,6 +90,20 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     }
 
     var scope: [Int]? { scopeProvider() }
+    var theme: EditorTheme { renderer.theme }
+
+    /// Stops following the document (a cell editor whose cell is gone).
+    func detach() {
+        document.removeObserver(self)
+        textView.removeFromSuperview()
+    }
+
+    /// Whether a change at `changed` can touch this view's scope (one path is a prefix of the other).
+    func overlaps(_ changed: [Int]?) -> Bool {
+        guard let changed, let scope else { return true }
+        let n = min(changed.count, scope.count)
+        return Array(changed.prefix(n)) == Array(scope.prefix(n))
+    }
 
     public convenience init(document: EditorDocument, theme: EditorTheme = EditorTheme()) throws {
         try self.init(document: document, scope: { [] }, isCellEditor: false, theme: theme)
@@ -196,6 +216,19 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         }
         var newRoot = root
         newRoot.update(at: [index]) { $0 = node }
+        apply(newRoot)
+    }
+
+    /// Re-reads only the node at `relative` (a cell editor typed in one cell: the main editor
+    /// re-reads that cell, not the whole table).
+    private func refreshNode(at relative: [Int]) {
+        guard let scope, relative.count > 1, root[path: relative] != nil,
+              let node = try? document.yrs.node(at: scope + relative) else {
+            relative.first.map(refreshTopBlock)
+            return
+        }
+        var newRoot = root
+        newRoot.update(at: relative) { $0 = node }
         apply(newRoot)
     }
 
@@ -330,7 +363,9 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     /// An input method's composition, or Writing Tools at work: remote changes wait for either.
     public var isComposing: Bool { textView.hasMarkedText() || textView.isWritingToolsActive }
 
-    func documentWillChange() {
+    func documentWillChange(scope changed: [Int]?) {
+        // A local edit elsewhere (another top-level block, another cell) can't move this view.
+        guard overlaps(changed) else { savedSelection = nil; return }
         let range = selectedRange
         guard let scope, let a = position(at: range.location), let h = position(at: NSMaxRange(range)) else {
             savedSelection = nil
@@ -346,9 +381,9 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     }
 
     func documentDidChange(scope changed: [Int]?, origin: AnyObject?) {
-        guard let scope else { return }
+        guard let scope, overlaps(changed) else { return }
         if let changed, changed.count > scope.count, Array(changed.prefix(scope.count)) == scope {
-            refreshTopBlock(changed[scope.count])
+            refreshNode(at: Array(changed.dropFirst(scope.count)))
         } else if changed == nil, let touched = document.lastChangedTopLevel {
             // A remote update or undo: re-read only the top-level blocks it touched.
             if scope.isEmpty {
@@ -455,6 +490,7 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
 
     /// After any change to this view's buffer (typing, commands, remote updates, undo).
     func afterChange() {
+        if !isCellEditor { existingFindClient?.invalidate() }
         if !commentQuotes.isEmpty { refreshCommentHighlights() }
         if embeds != nil { slashMenu.update() }
     }
@@ -804,6 +840,7 @@ extension DocumentModelBridge: NSTextViewDelegate {
         onSelectionChange?(position(at: range.location), position(at: NSMaxRange(range)))
         if embeds != nil { slashMenu.update() }
         if onSendSelection != nil { updateSelectionBubble() }
+        updateCodeLanguagePicker()
         onSelectionChanged?()
     }
 }

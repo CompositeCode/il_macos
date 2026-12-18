@@ -18,8 +18,8 @@ public final class DocTextView: NSTextView {
         view.isRichText = true
         view.allowsUndo = false // yrs UndoManager: undo reverts only your own changes
         view.importsGraphics = false
-        view.usesFindBar = true
-        view.isIncrementalSearchingEnabled = true
+        view.usesFindBar = false // DocumentFindClient searches the main buffer and table cells
+        view.isIncrementalSearchingEnabled = false
         view.isContinuousSpellCheckingEnabled = true
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
@@ -143,6 +143,9 @@ public final class DocTextView: NSTextView {
 
     public override func paste(_ sender: Any?) {
         guard let bridge else { return super.paste(sender) }
+        // Copied cells pasted into a cell fill the cells from here (prosemirror-tables).
+        if let cell = bridge.cell, let table = cell.attachment, !bridge.document.isReadOnly,
+           table.pasteCells(from: .general, at: (cell.row, cell.column)) { return }
         bridge.paste(from: .general)
     }
 
@@ -231,6 +234,45 @@ public final class DocTextView: NSTextView {
         if !blockHandle.frame.insetBy(dx: -4, dy: -4).contains(point) { blockHandle.isHidden = true }
     }
 
+    // MARK: Focus and the table context menu
+
+    public override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted, let bridge, let table = bridge.cell?.attachment {
+            table.lastFocused = bridge
+            table.clearCellSelection()
+        }
+        return accepted
+    }
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard let bridge else { return menu }
+        if let cell = bridge.cell, let table = cell.attachment {
+            let tableMenu = TableMenu.make(for: table, row: cell.row, column: cell.column)
+            let item = NSMenuItem(title: "Table", action: nil, keyEquivalent: "")
+            item.submenu = tableMenu
+            menu.insertItem(.separator(), at: 0)
+            menu.insertItem(item, at: 0)
+        }
+        bridge.addBlockMenuItems(to: menu, at: characterIndexForInsertion(at: convert(event.locationInWindow, from: nil)))
+        return menu
+    }
+
+    // MARK: Find (across the main editor and table cells)
+
+    public override func performTextFinderAction(_ sender: Any?) {
+        guard let client = bridge?.findClient, let action = Self.finderAction(sender) else { return super.performTextFinderAction(sender) }
+        client.perform(action)
+    }
+
+    public override func performFindPanelAction(_ sender: Any?) { performTextFinderAction(sender) }
+
+    static func finderAction(_ sender: Any?) -> NSTextFinder.Action? {
+        guard let tag = (sender as? NSValidatedUserInterfaceItem)?.tag ?? (sender as? NSControl)?.tag else { return nil }
+        return NSTextFinder.Action(rawValue: tag)
+    }
+
     // MARK: Undo (yrs UndoManager, local origin only)
 
     @objc public func undo(_ sender: Any?) { bridge?.undo() }
@@ -240,6 +282,9 @@ public final class DocTextView: NSTextView {
         switch item.action {
         case #selector(undo(_:)): return bridge?.document.canUndo ?? false
         case #selector(redo(_:)): return bridge?.document.canRedo ?? false
+        case #selector(performTextFinderAction(_:)), #selector(performFindPanelAction(_:)):
+            guard let client = bridge?.findClient, let action = NSTextFinder.Action(rawValue: item.tag) else { return false }
+            return client.validate(action)
         default: return super.validateUserInterfaceItem(item)
         }
     }
@@ -276,6 +321,24 @@ public final class DocTextView: NSTextView {
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let index = checkboxCharacterIndex(at: point), bridge?.toggleTask(atCharacterIndex: index) == true { return }
+        if let index = orderedMarkerCharacterIndex(at: point), bridge?.requestListStart(atCharacterIndex: index) == true { return }
+        if let bridge, let cell = bridge.cell, let table = cell.attachment, let grid = table.gridView {
+            // Shift-click in another cell, or a drag that leaves this cell: a cell selection.
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags.contains(.shift), let from = table.lastFocused?.cell ?? table.cellSelection.map({ .init(table, $0.anchor.row, $0.anchor.index) }),
+               from.row != cell.row || from.column != cell.column {
+                table.selectCells(from: (from.row, from.column), to: (cell.row, cell.column))
+                return
+            }
+            let index = characterIndexForInsertion(at: point)
+            let selection = selectedRange()
+            let insideSelection = selection.length > 0 && NSLocationInRange(index, selection)
+            if event.clickCount == 1, flags.isEmpty, !insideSelection {
+                table.clearCellSelection()
+                grid.trackSelection(from: bridge, event: event)
+                return
+            }
+        }
         if event.clickCount == 1, let bridge, let handler = bridge.onCommentClicked {
             let index = characterIndexForInsertion(at: point)
             if let id = bridge.comment(atCharacterIndex: index) { handler(id) }
@@ -294,5 +357,19 @@ public final class DocTextView: NSTextView {
               case .task = decoration.marker else { return nil }
         let box = BlockLayoutFragment.markerRect(for: decoration, in: fragment.layoutFragmentFrame)
         return box.insetBy(dx: -4, dy: -4).contains(inContainer) ? index : nil
+    }
+
+    /// The character index of the ordered-list line whose number is under `point`, if any.
+    func orderedMarkerCharacterIndex(at point: NSPoint) -> Int? {
+        guard let layout = textLayoutManager, let content = textContentStorage else { return nil }
+        let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        guard let fragment = layout.textLayoutFragment(for: inContainer) else { return nil }
+        let index = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        guard index < (textStorage?.length ?? 0),
+              let decoration = textStorage?.attribute(.ilDecoration, at: index, effectiveRange: nil) as? LineDecoration,
+              case .ordered = decoration.marker else { return nil }
+        // Numbers are right-aligned to the marker box and may run left of it ("12.").
+        let box = BlockLayoutFragment.markerRect(for: decoration, in: fragment.layoutFragmentFrame)
+        return CGRect(x: box.minX - 24, y: box.minY - 2, width: box.width + 26, height: box.height + 4).contains(inContainer) ? index : nil
     }
 }
