@@ -98,6 +98,7 @@ public final class DocTextView: NSTextView {
     }
 
     public override func deleteBackward(_ sender: Any?) {
+        if !hasMarkedText(), bridge?.undoInputRule() == true { return }
         if !hasMarkedText(), bridge?.deleteBackwardAtLineStart() == true { return }
         super.deleteBackward(sender)
     }

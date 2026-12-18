@@ -39,6 +39,9 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
     private var pendingRestyle: (range: NSRange, marks: [PMMark])?
     private var composition: (block: Int, line: Int)?
     private var savedSelection: (anchor: String, head: String, fallback: NSRange)?
+    /// The Markdown shortcut just applied (Backspace right after it restores the typed text).
+    var lastInputRule: (caret: Int, typed: String, before: TextPosition)?
+    var suppressInputRules = false
     /// Marks toggled with no selection (ProseMirror `storedMarks`), used by the next typing.
     public var storedMarks: [PMMark]?
     /// Selection changes as relative positions, for awareness.
@@ -347,7 +350,9 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
         if textView.isSettingMarkedText || textView.hasMarkedText() {
             return compositionChange(in: range, replacement: replacement)
         }
+        lastInputRule = nil
         if let ref = inlineTarget(range, replacement) {
+            if range.length == 0, applyInputRule(ref, at: range.location, typed: replacement) { return false }
             return inlineEdit(ref, range: range, replacement: replacement)
         }
         structuralReplace(range, with: replacement)
@@ -541,6 +546,11 @@ public final class DocumentModelBridge: NSObject, EditorDocumentObserver {
             return
         }
         guard let pos = caretPosition else { return }
+        if let block = root[path: pos.block], pos.offset == block.inlineLength, isRuleContext(pos.block),
+           let rule = InputRules.codeFenceOnReturn(LineRenderer.plainText(block), blockType: block.type) {
+            run { EditorCommands.applyBlockRule(&$0, rule, at: pos) }
+            return
+        }
         run { EditorCommands.splitBlock(&$0, at: pos) }
     }
 
