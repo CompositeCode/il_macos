@@ -107,7 +107,7 @@ final class MockState: @unchecked Sendable {
     var orgMembers: [String: [String: String]] = [:]
     var orgRoles: [String: [String: String]] = [:]
     var now = Date(timeIntervalSince1970: 1_797_000_000) // fixed clock for stable screenshots
-    let termsVersion = "2026-12-07"
+    let termsVersion = "2026-12-17"
 
     init() { seed() }
 
