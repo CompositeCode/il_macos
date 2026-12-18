@@ -389,10 +389,11 @@ final class ConversationModel {
     // MARK: Actions
 
     /// Sends; a retry of the same text and reply reuses the idempotency key.
-    func send(_ text: String) async -> Bool {
+    func send(_ text: String, mediaIDs: [String] = []) async -> Bool {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, body.count <= DMLimits.length, !isSending else { return false }
+        guard !body.isEmpty || !mediaIDs.isEmpty, body.count <= DMLimits.length, !isSending else { return false }
         var request = DMSendRequest(body: body, replyToID: replyingTo?.id)
+        request.mediaIDs = mediaIDs
         if let pendingSend, pendingSend.body == request.body, pendingSend.replyToID == request.replyToID {
             request = pendingSend
         }

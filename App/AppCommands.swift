@@ -6,6 +6,9 @@ struct AppCommands: Commands {
     let model: AppModel
 
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Open Link…") { model.router.openLinkRequested = true }.keyboardShortcut("o", modifiers: [.command, .shift])
+        }
         CommandGroup(after: .sidebar) {
             Button("Home") { model.router.selection = .home }.keyboardShortcut("1", modifiers: [.command, .option])
             Button("Notifications") { model.router.selection = .notifications }.keyboardShortcut("2", modifiers: [.command, .option])

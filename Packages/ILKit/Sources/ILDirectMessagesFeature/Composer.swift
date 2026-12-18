@@ -9,10 +9,14 @@ struct DMComposer: View {
     @Environment(Session.self) private var session
     @Bindable var model: ConversationModel
     @State private var text = ""
+    @State private var attachments = AttachmentModel(purpose: "dm")
+    @State private var picking = false
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var tooLong: Bool { text.count > DMLimits.length }
-    private var canSend: Bool { !trimmed.isEmpty && !tooLong && !model.isSending && session.can(\.sendDm) }
+    private var canSend: Bool {
+        (!trimmed.isEmpty || !attachments.items.isEmpty) && !tooLong && !model.isSending && attachments.allReady && session.can(\.sendDm)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -43,7 +47,13 @@ struct DMComposer: View {
                     .accessibilityIdentifier("verify-email-prompt")
             }
             if let error = model.error { ErrorBanner(error) { model.error = nil } }
+            if !attachments.items.isEmpty { AttachmentStrip(model: attachments) }
             HStack(alignment: .bottom, spacing: 8) {
+                Button { picking = true } label: { Image(systemName: "photo") }
+                    .buttonStyle(.borderless)
+                    .help("Attach up to 8 images")
+                    .disabled(attachments.items.count >= 8)
+                    .accessibilityIdentifier("dm-attach")
                 ComposerTextView(text: $text, onSubmit: send, onType: model.userTyped)
                     .frame(minHeight: 40, maxHeight: 120)
                     .overlay(alignment: .topLeading) {
@@ -68,15 +78,24 @@ struct DMComposer: View {
             }
         }
         .padding(10)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                let granted = urls.filter { $0.startAccessingSecurityScopedResource() }
+                attachments.add(urls: Array(urls.prefix(8 - attachments.items.count)), session: session, imagesOnly: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { granted.forEach { $0.stopAccessingSecurityScopedResource() } }
+            }
+        }
     }
 
     private func send() {
         guard canSend else { return }
         let draft = text
+        let media = attachments.mediaIDs
         text = ""
         Task {
+            try? await attachments.saveAltText(session: session)
             // Keep the text if sending fails, so a retry reuses it (and its idempotency key).
-            if await !model.send(draft) { text = draft }
+            if await model.send(draft, mediaIDs: media) { attachments.clear() } else { text = draft }
         }
     }
 }

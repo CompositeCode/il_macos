@@ -27,6 +27,8 @@ public final class AppRouter {
     /// A message opened in the detail column (thread view).
     public var openMessageID: String?
     public var webFallback: URL?
+    /// Shows File ▸ Open Link….
+    public var openLinkRequested = false
 
     public init() {}
 

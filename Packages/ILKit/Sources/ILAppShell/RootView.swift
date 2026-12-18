@@ -100,6 +100,7 @@ struct MainView: View {
         .task {
             await badge.attach(session)
             await dmBadge.attach(session)
+            LocalBanners.shared.attach(session) { route in app.router.open(route: route) }
         }
         .onChange(of: router.openMessageID) { _, id in
             if let id {
@@ -116,6 +117,9 @@ struct MainView: View {
             NSApplication.shared.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
         }
         .safeAreaInset(edge: .top) { banners }
+        .sheet(isPresented: Binding(get: { app.router.openLinkRequested }, set: { app.router.openLinkRequested = $0 })) {
+            OpenLinkSheet { app.router.open(route: $0) }
+        }
     }
 
     @ViewBuilder private var banners: some View {
@@ -123,8 +127,10 @@ struct MainView: View {
             Label("Your account is \(session.me.standing.rawValue). Some actions are unavailable.", systemImage: "exclamationmark.octagon")
                 .frame(maxWidth: .infinity).padding(8).background(.red.opacity(0.15))
         }
-        if case .disconnected = session.realtimeState, accounts.environment.isMock == false {
-            EmptyView()
+        if case .disconnected = session.realtimeState, !accounts.environment.isMock {
+            Label("Reconnecting… live updates are paused.", systemImage: "wifi.exclamationmark")
+                .font(.caption).frame(maxWidth: .infinity).padding(4).background(.yellow.opacity(0.15))
+                .accessibilityIdentifier("realtime-banner")
         }
     }
 
@@ -300,5 +306,26 @@ struct Sidebar: View {
         }
         .menuStyle(.borderlessButton)
         .accessibilityIdentifier("account-switcher")
+    }
+}
+
+/// File ▸ Open Link…: paste any InterlinedList link (SPECIFICATION.md 4.4).
+struct OpenLinkSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let open: (String) -> Void
+    @State private var link = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Open an InterlinedList link").font(.headline)
+            TextField("https://interlinedlist.com/@handle/m/…", text: $link).frame(width: 420).accessibilityIdentifier("open-link-field")
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Open") { open(link.trimmingCharacters(in: .whitespaces)); dismiss() }
+                    .keyboardShortcut(.defaultAction).disabled(AppRoute.parse(link) == nil)
+            }
+        }
+        .padding(16)
     }
 }

@@ -79,3 +79,20 @@ struct ComposerServicesTests {
         }
     }
 }
+
+@MainActor
+struct DMAttachmentTests {
+    @Test func directMessageWithImages() async throws {
+        let mock = MockInterlinedList()
+        let manager = AccountManager(environment: mock.environment())
+        _ = try await manager.signIn(email: MockAccounts.ada, password: MockAccounts.password)
+        let session = try #require(manager.active)
+        let conversation = try #require(try await session.directMessages.conversations().items.first)
+        let image = try await session.media.upload(Data(repeating: 7, count: 512), filename: "a.png", contentType: "image/png", purpose: "dm")
+        _ = try await session.media.waitUntilReady(image)
+        var request = DMSendRequest(body: "", replyToID: nil)
+        request.mediaIDs = [image]
+        let sent = try await session.directMessages.send(request, in: conversation.id)
+        #expect(sent.media.map { $0.id } == [image])
+    }
+}

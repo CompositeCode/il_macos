@@ -29,6 +29,7 @@ struct MockDM {
     var senderID: String
     var replyToID: String?
     var body: String
+    var media: [String] = []
     var unsent = false
     var createdAt: Date
     var editedAt: Date?
@@ -183,7 +184,11 @@ extension MockState {
             "id": .string(message.id), "conversation_id": .string(message.conversationID),
             "sender_id": .string(message.senderID), "reply_to_id": .optional(message.replyToID),
             "body": .string(message.unsent ? "" : message.body), "deleted": .bool(message.unsent),
-            "media": [], "link_cards": [],
+            "media": .array(message.unsent ? [] : message.media.map { id in
+                ["id": .string(id), "kind": "image", "alt_text": nil, "url": .string("https://mock-media.invalid/\(id)"),
+                 "preview_url": .string("https://mock-media.invalid/\(id)/preview"), "width": nil, "height": nil]
+            }),
+            "link_cards": [],
             "reactions": .array(message.reactions.filter { !$0.users.isEmpty }.map { reaction in
                 ["emoji": .string(reaction.emoji), "count": .number(Double(reaction.users.count)),
                  "mine": .bool(reaction.users.contains(viewer))]

@@ -199,9 +199,11 @@ extension MockInterlinedList {
         return withConversation(call, me: me) { conversation in
             guard conversation.isActive(me) else { return .error(403, "forbidden", "You left this conversation.") }
             let body = call.string("body") ?? ""
-            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            let media = call.body?["media_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !media.isEmpty else {
                 return .error(422, "validation_failed", "Write something first.")
             }
+            guard media.count <= 8 else { return .error(422, "validation_failed", "Attach up to 8 images.") }
             guard body.count <= 10_000 else { return .error(422, "validation_failed", "Messages can be up to 10,000 characters.") }
             let replyTo = call.string("reply_to_id")
             if let replyTo, !state.dm.messages.contains(where: { $0.id == replyTo && $0.conversationID == conversation.id }) {
@@ -209,6 +211,7 @@ extension MockInterlinedList {
             }
             let id = state.addDM(conversation.id, from: me, body, replyTo: replyTo)
             guard let index = state.dmIndex(id) else { return .notFound }
+            state.dm.messages[index].media = media
             return .created(state.dmJSON(state.dm.messages[index], viewer: me))
                 .with(event: "dm.message.created", on: conversationEvents(conversation.id),
                       data: ["id": .string(id), "conversation_id": .string(conversation.id), "sender_id": .string(me)])
