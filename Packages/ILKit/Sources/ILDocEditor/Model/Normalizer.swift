@@ -20,7 +20,14 @@ public enum Normalizer {
 
     /// The fixed node, or nil if it was already valid.
     static func fix(_ node: PMNode, prune: Bool) -> PMNode? {
-        guard !node.isText, !node.isTextblock, !node.isBlockLeaf else { return nil }
+        if node.isText { return nil }
+        if node.content?.isEmpty == true {
+            // `[]` and `nil` are the same content; Yjs reads back `nil`.
+            var tidy = node
+            tidy.content = nil
+            return fix(tidy, prune: prune) ?? tidy
+        }
+        guard !node.isTextblock, !node.isBlockLeaf else { return nil }
         var changed = false
         var kids: [PMNode] = []
         for child in node.children {
