@@ -277,6 +277,15 @@ public struct ListWindow: View {
                 Button("Add Child List…") { sheet = .newChild }.accessibilityIdentifier("list-add-child")
                 Button("Connect Lists…") { sheet = .connect }.accessibilityIdentifier("list-connect")
             }
+            if model.kind == "table", list.canEditRows {
+                let selected = Array(model.grid?.selection ?? [])
+                Button(selected.count > 1 ? "Delete \(selected.count) Rows (⌘⌫)" : "Delete Selected Row (⌘⌫)") {
+                    Task { await model.grid?.delete(rowIndexes: selected) }
+                }
+                .disabled(selected.isEmpty)
+                .accessibilityIdentifier("list-delete-rows")
+                Divider()
+            }
             Button("Duplicate…") { sheet = .duplicate }.accessibilityIdentifier("list-duplicate")
             if list.canManage {
                 Button("Save as Template…") { sheet = .saveTemplate }.accessibilityIdentifier("list-save-template")

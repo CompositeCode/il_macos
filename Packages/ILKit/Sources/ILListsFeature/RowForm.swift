@@ -63,7 +63,7 @@ struct FieldValueEditor: View {
                 .frame(minHeight: 60, maxHeight: 140)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
                 .accessibilityLabel(field.label)
-        case "number", "currency", "duration", "rating" where field.type != "rating":
+        case "number", "currency", "duration":
             HStack {
                 TextField(field.placeholder ?? (field.type == "duration" ? "Seconds" : "0"), text: numberText)
                     .textFieldStyle(.roundedBorder)
