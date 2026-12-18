@@ -138,7 +138,10 @@ enum Bench {
         log("flattensRows = \(grid.flattensRows), async = \(grid.drawsRowsAsynchronously)")
         try? await Task.sleep(for: .milliseconds(300)) // let the window settle on screen
 
-        log("window ready")
+        log("window ready (visible: \(window.occlusionState.contains(.visible)), app active: \(NSApp.isActive), App Nap assertion: \(benchActivity != nil))")
+        if !window.occlusionState.contains(.visible), benchActivity == nil {
+            log("warning: the window isn't visible and App Nap is allowed; frame times will degrade after a few seconds")
+        }
         // 1. Time to first rows (cold cache), 5 runs via fresh queries.
         var ttfr: [Double] = []
         var dataReady: [Double] = []
@@ -161,6 +164,26 @@ enum Bench {
         _ = await probe.run(name: "warm-up", duration: 1) { Int($0 * 200) }
         let steadyStartRequests = cache.requestsIssued
         log("warm-up done")
+        if arguments.contains("--post-fling") {
+            // Full-screen replacement of loaded rows before and after a fling and after 10 s idle (S-2 §3.4 regression check;
+            // add --allow-app-nap to reproduce the old slowdown with a hidden window).
+            cache.visibleRangeDidChange(0..<200); await cache.waitUntilIdle()
+            var results: [GridScrollProbe.Summary] = []
+            results.append(await probe.run(name: "alternate 0/60 before fling", duration: 2) { Int($0 * 240) % 2 == 0 ? 0 : 60 })
+            results.append(await probe.run(name: "steady before fling", duration: 3) { Int($0 * 900) })
+            let total = cache.rowCount
+            results.append(await probe.run(name: "fling", duration: Double(value("--fling-seconds") ?? "") ?? 20) { Int($0 * Double(total)) })
+            probe.scroll(toRow: 0); _ = await waitForVisibleRows(grid)
+            cache.visibleRangeDidChange(0..<200); await cache.waitUntilIdle()
+            results.append(await probe.run(name: "alternate 0/60 after fling", duration: 2) { Int($0 * 240) % 2 == 0 ? 0 : 60 })
+            results.append(await probe.run(name: "steady after fling", duration: 3) { Int($0 * 900) })
+            try? await Task.sleep(for: .seconds(10))
+            results.append(await probe.run(name: "alternate after 10 s idle", duration: 2) { Int($0 * 240) % 2 == 0 ? 0 : 60 })
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            print(String(decoding: (try? encoder.encode(results)) ?? Data(), as: UTF8.self))
+            exit(0)
+        }
         if arguments.contains("--stall-repro") {
             // Bottom, back to the top, then a steady scroll: reproduces the one-off stall seen after the flings.
             let rows = cache.rowCount
@@ -315,9 +338,17 @@ enum Bench {
     }
 }
 
+nonisolated(unsafe) var benchActivity: NSObjectProtocol?
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
+    // App Nap throttles a process whose windows aren't visible (or that isn't frontmost) a few seconds
+    // after it goes quiet: every frame then costs 10–20× more. That was the S-2 "post-fling slowdown"
+    // (docs/spikes/S-2-data-grid.md §3.4). Measurements hold an assertion unless --allow-app-nap.
+    if !CommandLine.arguments.contains("--allow-app-nap") {
+        benchActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                              reason: "ILGridBench measures frame times")
+    }
     if CommandLine.arguments.contains("--demo") {
         let window = Bench.makeWindow(content: GridSpikeDemoView())
         window.title = "S-2 Data grid demo (50,000 simulated rows)"

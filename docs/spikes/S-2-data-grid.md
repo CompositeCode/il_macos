@@ -2,9 +2,9 @@
 
 **Question (SPECIFICATION.md 17.4):** does an AppKit `NSTableView`, wrapped for SwiftUI, with server-side paging, filter and sort, stay at 60 fps with a 50,000-row list while supporting type-specific cell editors, arrow/Tab navigation, ⌥↑/⌥↓ row moves, multi-select and TSV paste?
 
-**Verdict:** **Yes for 60 fps on Apple silicon. Use NSTableView for Phase 4**, with drawn cells and no table-drawn grid. On an M1 Max at normal scrolling speed, a frame takes 6.5 ms at p50 and 8 ms at p99. That holds 120 Hz on 99% of frames and leaves about 2× headroom at 60 Hz. First rows appear in 140–190 ms against a simulated 30–80 ms server (target < 300 ms). Very fast flings run at about 60 fps with occasional 50–100 ms hitches; nearly every row on screen is still a placeholder at that speed. Two things stay open:
+**Verdict:** **Yes for 60 fps on Apple silicon. Use NSTableView for Phase 4**, with drawn cells and no table-drawn grid. On an M1 Max at normal scrolling speed, a frame takes 6.5 ms at p50 and 8 ms at p99. That holds 120 Hz on 99% of frames and leaves about 2× headroom at 60 Hz. First rows appear in 140–190 ms against a simulated 30–80 ms server (target < 300 ms). Very fast flings run at about 60 fps with occasional 50–100 ms hitches; nearly every row on screen is still a placeholder at that speed. Two things were open at the end of the spike:
 
-1. a post-fling slowdown in the final configuration that isn't fixed yet (see "Open issues"), and
+1. a post-fling slowdown in the final configuration, since traced to App Nap throttling the benchmark process, not the grid (fixed in the benchmark in Phase 4; see "Open issues"), and
 2. the Intel measurement the spike called for. **Intel was not measured** because no Intel Mac was available.
 
 Status: time-boxed spike, partial. Prototype code lives in `Packages/ILKit/Sources/ILGrid` and isn't wired into the app shell.
@@ -82,8 +82,15 @@ Cell draws per frame equal the newly visible cells (31 at 120 Hz, 61 at 60 Hz), 
 
 ### 3.4 Open issues found while measuring
 
-1. **Post-fling slowdown (unresolved).** In the final build, after a 20 s top → bottom fling, a full-screen refresh costs about 100 ms instead of about 14 ms. The time-based scroll path then feeds on itself, since a long frame scrolls more rows. Later steady scrolling stays at 100–200 ms per frame and pages land late (60–80 % placeholder frames). It reproduces at low load. The build just before the last three changes (cell-drawn separators, no debounce on the first page, cold first-rows loop) didn't show it: post-fling steady scrolling was 6.9 ms p50. Bisecting ruled out the first-rows loop; the other two weren't bisected before the time-box ended. Profiles show the time in `-[NSTableRowData _addRowViewForVisibleRow:]` and `viewFor` without an obvious accumulating structure. **Must be bisected and fixed first in Phase 4.** It's a guard for the CI performance test too.
-2. **One-off ~1 s main-thread stall** seen twice at the start of a scenario after about 100k rows of flinging (earlier builds). It isn't reproducible from a plain bottom → top jump. It may share a cause with issue 1.
+1. **Post-fling slowdown: resolved in Phase 4 (it was App Nap, not the grid).** In the final spike build, after a 20 s top → bottom fling, a full-screen refresh cost about 100–200 ms instead of about 14 ms, and later steady scrolling stayed at 100–200 ms per frame (the time-based scroll path feeds on itself, since a long frame scrolls more rows). Phase 4 bisected it on an M1 Max (2026-12-17):
+   - Reverting the cell-drawn separators (`IL_NO_SEP`) and restoring the first-page debounce (`IL_DEBOUNCE_FIRST`), the two changes not bisected in the spike, didn't change it: post-fling steady busy p50 stayed at 202 ms and 211 ms (baseline 212 ms).
+   - Live cell views (468), row views created (219), table subviews and layers stayed the same before and after the fling, so nothing accumulated in the table. A `sample` of the slow phase showed ordinary cell drawing and tiling, each 5–20× slower (frame-callback work 8 ms → 39 ms for the same full-screen replacement of rows 0/60).
+   - A new scenario, `ILGridBench --post-fling` (full-screen replacement of loaded rows before the fling, after it, and after 10 s idle), showed that a **10 s fling didn't trigger it, but 10 s of idling afterwards did**: 11 ms → 211 ms. The bench logged that its window wasn't visible and the app wasn't active (it's launched from a terminal). That's the App Nap condition: macOS throttles the process a few seconds after it goes quiet.
+   - With `ProcessInfo.beginActivity(options: [.userInitiated, .latencyCritical])` held for the run, the full `--scroll-only` set stays fast after the flings: steady at the bottom 0.9 ms p50, steady 0→3,000 again 1.2 ms p50 (were 213 and 212 ms), and `--post-fling` after 10 s idle 45 ms p50 for full-screen replacements of loaded rows (was 192–211 ms).
+   - Why it looked like a regression of the last three changes: the cold first-rows loop and the first-page timing moved the point where the quiet period (and App Nap) fell relative to the flings; the window's visibility also varied between runs.
+
+   **Fix:** `ILGridBench` now holds that activity assertion unless `--allow-app-nap` is passed, and logs a warning when its window isn't visible. The app needs no change: App Nap only applies while its windows are hidden or occluded and it isn't frontmost. These Phase 4 runs were on a loaded machine with a hidden window, so their absolute numbers aren't comparable with §3.1; only the before/after comparison matters. The CI gate's "no frame > 250 ms after a fling" check should run `--post-fling` as well as `--scroll-only`.
+2. **One-off ~1 s main-thread stall** seen twice at the start of a scenario after about 100k rows of flinging (earlier builds). It isn't reproducible from a plain bottom → top jump. It probably shares issue 1's cause (App Nap resuming a throttled process); not seen in the Phase 4 runs with the assertion held.
 3. **Not measured:** Intel Macs (17.4 asks for M1 *and* Intel), real trackpad/momentum scrolling, VoiceOver on a large table, variable row heights, a real network or production API, image or file cells, multi-line text, narrow windows.
 
 ## 4. API findings (for the core team; propose as A-20…A-22 in 17.6)
@@ -118,7 +125,7 @@ Decisions:
 - **Paging:** `PagedRowCache` as built, on `offset` + `include=total`. Keep `filter`/`sort`/`view_id` stable per cache generation; a query change resets. No debounce for the first page.
 - **Edits, paste, moves:** `GridEditController` and `GridPastePlanner` as built. Local all-or-nothing validation before any request. Client-side single Undo (restore the `expect` values) until a batch-update endpoint exists.
 - **Performance gate in CI (Apple silicon):** `ILGridBench --scroll-only` with thresholds: steady busy p95 < 12 ms, fling busy p50 < 20 ms, no frame > 250 ms after a fling (catches issue 1), time to first rows < 300 ms.
-- **First Phase 4 task:** bisect and fix the post-fling slowdown (§3.4), then run the bench on an Intel Mac. If Intel steady busy p95 exceeds 16.7 ms, the next lever is caching typeset `CTLine`s per cell value and cutting per-cell view overhead (one view per row drawing all its cells), not replacing NSTableView.
+- **First Phase 4 task:** bisect and fix the post-fling slowdown (§3.4; done, it was App Nap), then run the bench on an Intel Mac. If Intel steady busy p95 exceeds 16.7 ms, the next lever is caching typeset `CTLine`s per cell value and cutting per-cell view overhead (one view per row drawing all its cells), not replacing NSTableView.
 
 ## 6. Risks
 
@@ -128,7 +135,7 @@ Decisions:
 | **Accessibility / VoiceOver on 50k rows** | NSTableView exposes row and column counts and creates AX elements only for realised rows, so size isn't the issue. Drawn cells have no built-in AX text: this prototype answers `accessibilityLabel`/`Value` on demand. Placeholder rows read "Loading". **Not tested with VoiceOver** | Phase 4: a VoiceOver pass (row/column headers, cell value and type, edit hints, announcements when pages load or conflicts appear), Full Keyboard Access, Increase Contrast for the cell cursor |
 | **Cell reuse** | Reused cells must not carry state: the inline editor, popovers, focus ring, hover. The prototype ends editing before reloads and skips the editing cell on refresh, but has no `prepareForReuse` teardown yet | Add `prepareForReuse` (end editor, close popover, reset focus); test editing while pages land and while scrolling |
 | **Main-thread cost per new cell (≈ 200 µs on M1 Max)** | Fine for 60 Hz and nearly for 120 Hz at reading speed. Flings cap at about 60 fps. An older Intel Mac could be 2–3× slower | Intel measurement; the `CTLine` cache / row-drawing fallback above |
-| **Post-fling slowdown and the ~1 s stall** | Real, unresolved | First Phase 4 task; CI gate |
+| **Post-fling slowdown and the ~1 s stall** | Resolved: App Nap throttling the hidden benchmark window (§3.4) | Bench holds an activity assertion; CI gate runs `--post-fling` |
 | **Capped `total`, no batch update, deep offsets** | API shape | Findings 1–3 above |
 | **Simulated server only** | Real latency tails, rate limits (fast scrolling sends requests; debounce and cancellation keep this to tens per 50k-row fling on 120 Hz) and 429 handling aren't covered | Contract tests against the mock (`ILMock` rows endpoints) and the live API in Phase 4 |
 
@@ -142,6 +149,7 @@ caffeinate -dimsu .build/release/ILGridBench --screen builtin --out report.json 
 .build/release/ILGridBench --scroll-only            # scroll scenarios only (JSON to stdout)
 .build/release/ILGridBench --demo                   # interactive demo window
 # Variants: --table-grid (NSTableView grid + alternating rows), --flatten, --async-draw, --trace-fetch,
-#           --stall-repro, --ttfr-once, --screen external
+#           --stall-repro, --ttfr-once, --screen external, --post-fling (§3.4 regression check),
+#           --allow-app-nap (don't hold the activity assertion; reproduces §3.4 with a hidden window)
 xcrun xctrace record --template 'Time Profiler' --launch -- .build/release/ILGridBench --scroll-only
 ```
