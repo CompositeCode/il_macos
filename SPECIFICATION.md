@@ -1186,17 +1186,19 @@ The core team's [new-docs-for-apps.md](https://github.com/CompositeCode/interlin
 
 Also now available but not used by decision: native linking for Bluesky, X, GitHub, LinkedIn and Mastodon (#539; D-6 keeps account management on the website). `GET /v1/ai/generations/{id}` (#537) is used as the AI fallback when realtime is down.
 
-### 17.7 Implementation status (2026-12-17)
+### 17.7 Implementation status (2026-12-17, end of day)
 
 | Phase | Status | Tests |
 |---|---|---|
 | 0 Foundations | Built: generated client (vendored contract, `$defs` preprocessing), auth with single-flight refresh, error mapping, lenient ISO 8601 dates, AppSync Events realtime, accounts (up to 5), terms gate, link router, in-process mock API, app target, CI | Package flow tests; auth UI tests |
 | 1 Messages, People, Notifications | Built: timelines incl. Org tab, composer (media, alt text, cross-post targets with split preview, AI writing assistant, schedule, CW, extra tags, org visibility, threads), message actions, threads, drafts, scheduled, bookmarks, tags, search, profiles, follow requests, Explore, inbox, Preferences, Privacy & Safety | Flow tests; UI tests written |
-| 2 Direct messages | Built (images in DMs pending) | Flow tests; UI tests written |
+| 2 Direct messages | Built, including up to 8 images per message | Flow tests; UI tests written |
 | 3 Documents and Blog | Built: Blog reader; document browser, folders, templates, Markdown editor with the live-edit guard (behind `DocumentContentStore`), comments, versions, share sheet, job runner, export/print, publishing, Powered documents. Yjs engine (`ILDocModel`, spike S-1 merged) is wired in after Lists (D-22) | Flow tests; ILDocModel tests; UI tests written |
-| 4 Lists | Built: overview (scopes, folders, cards / data grid / tree / entity diagram, Import CSV as a new list, Free-plan meter, restore), list window (views incl. kanban/calendar/gallery/tree, add-row form, filter/sort/group/hide, Fields sheet with Check rows and visibility rules, share, watch, more actions, inspector, Resolve edit conflict, presence, live updates), live grid client over ILGrid. The S-2 post-fling slowdown was App Nap in the benchmark, not the grid. Open: Intel measurement, VoiceOver pass, Send to… (Phase 5), the shell wiring | Flow tests; ILGrid tests incl. keyboard smoke; ILListsFeature tests; UI tests written |
-| 5 Send to…, AI series, Organizations | Organizations built | Flow tests; UI tests written |
+| 4 Lists | Built: overview (scopes, folders, cards / data grid / tree / entity diagram, Import CSV as a new list, Free-plan meter, restore), list window (views incl. kanban/calendar/gallery/tree, add-row form, filter/sort/group/hide, Fields sheet with Check rows and visibility rules, share, watch, more actions, inspector, Resolve edit conflict, presence, live updates), live grid client over ILGrid. The S-2 post-fling slowdown was App Nap in the benchmark, not the grid. Wired into the sidebar and list windows; Send to… from lists and selected rows. Open: Intel measurement, VoiceOver pass, grouped table headers, calendar week view, person and row pickers, GitHub organisation picker in New list | Flow tests; ILGrid tests incl. keyboard smoke; ILListsFeature tests; UI tests written |
+| 5 Send to…, AI series, Organizations | Built: Send to… (all sources and targets, copy or live embed, mapping, position, Enhance with AI, Undo) from messages, threads, tags, documents, selections, lists and rows; Message and Article Series; Organizations. Not yet: drag and drop, slash commands and paste-to-embed in the editor | Flow tests; UI tests written |
 | 6 Settings | Built: all nine sections, step-up | Flow tests; UI tests written |
+| Also built | Shared-link and invite handling in the app, File ▸ Open Link…, macOS banners while running, reconnect banner | — |
+| Next | Phase 3 editing engine (Yjs via `ILDocModel`, D-22 gate: TextKit 2 bridge and tables first); remaining Phase 4/5 polish above; then Phase 7 beta | — |
 
 UI tests compile but haven't run on the development Mac yet: macOS needs Developer Mode and Automation Mode enabled once (README).
 

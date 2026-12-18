@@ -286,6 +286,16 @@ public struct ListWindow: View {
                 .accessibilityIdentifier("list-delete-rows")
                 Divider()
             }
+            Button("Send to…") { sheet = .sendTo(.lists([list.id])) }.accessibilityIdentifier("list-send-to")
+            if model.kind == "table" {
+                let rows = model.grid?.selectedRows.map(\.id) ?? []
+                Button(rows.count > 1 ? "Send \(rows.count) Rows to…" : "Send Selected Row to…") {
+                    sheet = .sendTo(.rows(listID: list.id, ids: rows))
+                }
+                .disabled(rows.isEmpty)
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .accessibilityIdentifier("rows-send-to")
+            }
             Button("Duplicate…") { sheet = .duplicate }.accessibilityIdentifier("list-duplicate")
             if list.canManage {
                 Button("Save as Template…") { sheet = .saveTemplate }.accessibilityIdentifier("list-save-template")
@@ -494,6 +504,8 @@ public struct ListWindow: View {
     @ViewBuilder private func sheetContent(_ sheet: ListSheet) -> some View {
         if let list = model.list {
             switch sheet {
+            case .sendTo(let source):
+                SendToSheet(source: source) { route in if let id = route.split(separator: "/").last, route.hasPrefix("/lists/") { openList?(String(id)) } }
             case .addRow:
                 AddRowSheet(list: list, afterRowID: model.kind == "table" ? model.grid?.selectedRows.last?.id : nil) { row in
                     model.grid?.noteLocal([row.id])
@@ -596,6 +608,7 @@ public struct ListWindow: View {
 enum ListSheet: Identifiable {
     case addRow, fields, share, settings, duplicate, saveTemplate, transfer, connect, newChild
     case viewName(ViewNamePurpose)
+    case sendTo(SendSource)
 
     var id: String {
         switch self {
@@ -608,6 +621,7 @@ enum ListSheet: Identifiable {
         case .transfer: "transfer"
         case .connect: "connect"
         case .newChild: "newChild"
+        case .sendTo(let source): "send-\(source)"
         case .viewName(let purpose): "view-\(purpose.id)"
         }
     }

@@ -31,3 +31,21 @@ final class SendToUITests: XCTestCase {
         XCTAssertTrue(app.element("send-to-done").waitForExistence(timeout: 10))
     }
 }
+
+@MainActor
+final class SendRowsUITests: XCTestCase {
+    func testSelectedRowsToDocument() {
+        let app = signedInApp()
+        app.element("sidebar-lists").click()
+        let reading = app.staticTexts["Reading log"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 10))
+        reading.doubleClick()
+        app.tables.firstMatch.cells.firstMatch.click()
+        app.typeKey("s", modifierFlags: [.command, .option])
+        XCTAssertTrue(app.element("send-to-sheet").waitForExistence(timeout: 10))
+        app.buttons["send-to-new-document"].click()
+        app.buttons["send-to-preview"].click()
+        app.buttons["send-to-send"].click()
+        XCTAssertTrue(app.element("send-to-done").waitForExistence(timeout: 10))
+    }
+}

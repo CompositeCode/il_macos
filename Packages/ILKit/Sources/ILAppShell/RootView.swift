@@ -1,6 +1,7 @@
 import ILAuthFeature
 import ILDirectMessagesFeature
 import ILDocumentsFeature
+import ILListsFeature
 import ILCore
 import ILDesign
 import ILMessagesFeature
@@ -114,6 +115,9 @@ struct MainView: View {
         .onChange(of: router.openDocumentID) { _, id in
             if let id { openWindow(id: "document", value: id); router.openDocumentID = nil }
         }
+        .onChange(of: router.openListID) { _, id in
+            if let id { openWindow(id: "list", value: id); router.openListID = nil }
+        }
         .onChange(of: router.webFallback) { _, url in
             if let url { openURL(url); router.webFallback = nil }
         }
@@ -161,6 +165,8 @@ struct MainView: View {
         case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
         case .followRequests: FollowRequestsScreen(openProfile: { app.router.selection = .profile($0) })
         case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
+        case .lists:
+            ListsScreen(openList: { app.router.openListID = $0 })
         case .documents:
             DocumentsScreen(openDocument: { app.router.openDocumentID = $0 })
         case .organizations:
@@ -273,9 +279,11 @@ struct Sidebar: View {
                     .badge(dmBadge.unread)
                     .accessibilityIdentifier("sidebar-messages-dm")
             }
-            Section("Documents") {
+            Section("Documents and Lists") {
                 Label("Documents", systemImage: "doc.richtext").tag(SidebarItem.documents)
                     .accessibilityIdentifier("sidebar-documents")
+                Label("Lists", systemImage: "tablecells").tag(SidebarItem.lists)
+                    .accessibilityIdentifier("sidebar-lists")
             }
             Section("Organizations") {
                 Label("Organizations", systemImage: "building.2").tag(SidebarItem.organizations)
@@ -361,6 +369,25 @@ public struct DocumentWindowRoot: View {
                 .frame(minWidth: 700, minHeight: 500)
         } else {
             PlaceholderView("Sign in to open this document", systemImage: "doc")
+        }
+    }
+}
+
+/// A list in its own window (SPECIFICATION.md 4.2).
+public struct ListWindowRoot: View {
+    @Environment(AppModel.self) private var app
+    let listID: String
+
+    public init(listID: String) { self.listID = listID }
+
+    public var body: some View {
+        if let session = app.accounts.active {
+            ListWindow(listID: listID, openList: { app.router.openListID = $0 })
+                .environment(session)
+                .environment(app.accounts)
+                .frame(minWidth: 820, minHeight: 520)
+        } else {
+            PlaceholderView("Sign in to open this list", systemImage: "tablecells")
         }
     }
 }

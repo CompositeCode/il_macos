@@ -15,6 +15,7 @@ public enum SidebarItem: Hashable, Sendable {
     case blog(mine: Bool)
     case organizations
     case documents
+    case lists
     case profile(String)
     case tag(String)
     case search(String)
@@ -32,6 +33,8 @@ public final class AppRouter {
     public var openLinkRequested = false
     /// A document to open in its own window (handled by the app's WindowGroup).
     public var openDocumentID: String?
+    /// A list to open in its own window.
+    public var openListID: String?
     /// A share link or invite token to open in the app.
     public var pendingShareToken: (token: String, isInvite: Bool)?
 
@@ -44,6 +47,7 @@ public final class AppRouter {
         case .tag(let tag): selection = .tag(tag); openMessageID = nil
         case .conversation: selection = .directMessages(startWith: nil)
         case .document(let id): openDocumentID = id
+        case .list(let id): openListID = id
         case .shareLink(let token): pendingShareToken = (token, false)
         case .invite(let token): pendingShareToken = (token, true)
         default:

@@ -19,6 +19,11 @@ struct InterlinedListApp: App {
         }
         .defaultSize(width: 980, height: 760)
 
+        WindowGroup("List", id: "list", for: String.self) { $id in
+            if let id { ListWindowRoot(listID: id).environment(model) }
+        }
+        .defaultSize(width: 1200, height: 760)
+
         Settings {
             SettingsRoot()
                 .environment(model.accounts)
