@@ -71,6 +71,7 @@ public struct APIEnvironment: Sendable {
                 ErrorMappingMiddleware(),
                 AuthMiddleware(tokens: tokens),
                 UserAgentMiddleware(appVersion: appVersion, build: build),
+                ContractShimMiddleware(),
             ]
         )
     }
