@@ -122,6 +122,11 @@ struct MainView: View {
             NSApplication.shared.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
         }
         .safeAreaInset(edge: .top) { banners }
+        .sheet(isPresented: Binding(get: { app.router.pendingShareToken != nil }, set: { if !$0 { app.router.pendingShareToken = nil } })) {
+            if let pending = app.router.pendingShareToken {
+                SharedLinkSheet(kind: pending.isInvite ? .invite(pending.token) : .link(pending.token)) { app.router.open(route: $0) }
+            }
+        }
         .sheet(isPresented: Binding(get: { app.router.openLinkRequested }, set: { app.router.openLinkRequested = $0 })) {
             OpenLinkSheet { app.router.open(route: $0) }
         }

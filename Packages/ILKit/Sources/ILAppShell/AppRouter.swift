@@ -32,6 +32,8 @@ public final class AppRouter {
     public var openLinkRequested = false
     /// A document to open in its own window (handled by the app's WindowGroup).
     public var openDocumentID: String?
+    /// A share link or invite token to open in the app.
+    public var pendingShareToken: (token: String, isInvite: Bool)?
 
     public init() {}
 
@@ -42,6 +44,8 @@ public final class AppRouter {
         case .tag(let tag): selection = .tag(tag); openMessageID = nil
         case .conversation: selection = .directMessages(startWith: nil)
         case .document(let id): openDocumentID = id
+        case .shareLink(let token): pendingShareToken = (token, false)
+        case .invite(let token): pendingShareToken = (token, true)
         default:
             // Screens that arrive in later phases open on the website for now.
             webFallback = Self.webURL(for: route)
