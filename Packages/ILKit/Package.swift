@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
 
 let featureDeps: [Target.Dependency] = ["ILCore", "ILDesign"]
@@ -57,3 +58,21 @@ let package = Package(
         .testTarget(name: "ILCoreTests", dependencies: ["ILCore", "ILMock"]),
     ]
 )
+
+// Spike S-1: Yjs document model over the y-crdt C FFI (yffi). The binary is built locally by
+// scripts/build-yrs.sh and not committed, so these targets are only added when it exists.
+let yrsXCFramework = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .appendingPathComponent("Vendor/CYrs.xcframework")
+if FileManager.default.fileExists(atPath: yrsXCFramework.path) {
+    package.products.append(.library(name: "ILDocModel", targets: ["ILDocModel"]))
+    package.targets += [
+        .binaryTarget(name: "CYrs", path: "Vendor/CYrs.xcframework"),
+        .target(name: "ILDocModel", dependencies: ["CYrs"]),
+        .testTarget(
+            name: "ILDocModelTests",
+            dependencies: ["ILDocModel"],
+            resources: [.copy("Fixtures")]
+        ),
+    ]
+}

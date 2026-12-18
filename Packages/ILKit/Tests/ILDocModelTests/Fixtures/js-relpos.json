@@ -1,0 +1,14 @@
+{
+  "relpos": {
+    "type": {
+      "client": 1,
+      "clock": 354
+    },
+    "item": {
+      "client": 1,
+      "clock": 366
+    },
+    "assoc": 0
+  },
+  "expectedIndex": 11
+}

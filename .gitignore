@@ -29,3 +29,8 @@ Packaging/output/
 # Generated Xcode project (run `xcodegen generate`)
 InterlinedList.xcodeproj/
 Packages/ILKit/.swiftpm/
+
+# Spike S-1: built by scripts/build-yrs.sh
+Packages/ILKit/Vendor/CYrs.xcframework/
+docs/spikes/s1/node_modules/
+docs/spikes/s1/out/
