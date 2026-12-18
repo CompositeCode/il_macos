@@ -7,7 +7,7 @@ public enum Terms {
     /// The version shown at sign-up. The API has no public endpoint for the current version yet
     /// (17.6, A-20); if the terms have changed since this build, `me.needs_terms_acceptance`
     /// brings the gate back straight after sign-up with the server's `terms_version`.
-    public static let bundledVersion = "2026-12-07"
+    public static let bundledVersion = "2026-12-17"
     public static let termsURL = URL(string: "https://interlinedlist.com/terms")!
     public static let eulaURL = URL(string: "https://interlinedlist.com/eula")!
 }
