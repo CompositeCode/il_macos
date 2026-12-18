@@ -19,6 +19,13 @@ extension XCTestCase {
         app.launchArguments = ["-ILMockAPI", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         app.activate()
+        // On the CI runner (a fresh VM), SwiftUI sometimes launches without opening the main window.
+        // Open it the way a person would, so the tests exercise the app rather than the runner.
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) {
+            app.menuBars.menuBarItems["File"].click()
+            app.menuBars.menuItems["New"].hover()
+            app.menuBars.menuItems["New InterlinedList Window"].click()
+        }
         return app
     }
 
