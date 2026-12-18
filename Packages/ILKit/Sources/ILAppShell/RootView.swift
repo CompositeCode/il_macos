@@ -1,5 +1,6 @@
 import ILAuthFeature
 import ILDirectMessagesFeature
+import ILDocumentsFeature
 import ILCore
 import ILDesign
 import ILMessagesFeature
@@ -80,6 +81,7 @@ struct MainView: View {
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     let addAccount: () -> Void
     @State private var badge = NotificationBadge()
     @State private var dmBadge = DMUnreadBadge()
@@ -109,6 +111,9 @@ struct MainView: View {
             }
         }
         .onChange(of: router.selection) { _, _ in threadStack = [] }
+        .onChange(of: router.openDocumentID) { _, id in
+            if let id { openWindow(id: "document", value: id); router.openDocumentID = nil }
+        }
         .onChange(of: router.webFallback) { _, url in
             if let url { openURL(url); router.webFallback = nil }
         }
@@ -151,6 +156,8 @@ struct MainView: View {
         case .explore: ExploreScreen(openProfile: { app.router.selection = .profile($0) })
         case .followRequests: FollowRequestsScreen(openProfile: { app.router.selection = .profile($0) })
         case .notifications: InboxScreen(badge: badge) { route in app.router.open(route: route) }
+        case .documents:
+            DocumentsScreen(openDocument: { app.router.openDocumentID = $0 })
         case .organizations:
             OrganizationsScreen(openRoute: { app.router.open(route: $0) }) { org in
                 OrgFeedList(org: org, navigation: navigation)
@@ -261,6 +268,10 @@ struct Sidebar: View {
                     .badge(dmBadge.unread)
                     .accessibilityIdentifier("sidebar-messages-dm")
             }
+            Section("Documents") {
+                Label("Documents", systemImage: "doc.richtext").tag(SidebarItem.documents)
+                    .accessibilityIdentifier("sidebar-documents")
+            }
             Section("Organizations") {
                 Label("Organizations", systemImage: "building.2").tag(SidebarItem.organizations)
                     .accessibilityIdentifier("sidebar-organizations")
@@ -327,5 +338,24 @@ struct OpenLinkSheet: View {
             }
         }
         .padding(16)
+    }
+}
+
+/// A document in its own window (SPECIFICATION.md 4.2).
+public struct DocumentWindowRoot: View {
+    @Environment(AppModel.self) private var app
+    let documentID: String
+
+    public init(documentID: String) { self.documentID = documentID }
+
+    public var body: some View {
+        if let session = app.accounts.active {
+            DocumentWindow(documentID: documentID)
+                .environment(session)
+                .environment(app.accounts)
+                .frame(minWidth: 700, minHeight: 500)
+        } else {
+            PlaceholderView("Sign in to open this document", systemImage: "doc")
+        }
     }
 }

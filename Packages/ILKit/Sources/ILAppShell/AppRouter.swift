@@ -14,6 +14,7 @@ public enum SidebarItem: Hashable, Sendable {
     case directMessages(startWith: String?)
     case blog(mine: Bool)
     case organizations
+    case documents
     case profile(String)
     case tag(String)
     case search(String)
@@ -29,6 +30,8 @@ public final class AppRouter {
     public var webFallback: URL?
     /// Shows File ▸ Open Link….
     public var openLinkRequested = false
+    /// A document to open in its own window (handled by the app's WindowGroup).
+    public var openDocumentID: String?
 
     public init() {}
 
@@ -38,6 +41,7 @@ public final class AppRouter {
         case .message(_, let id): openMessageID = id
         case .tag(let tag): selection = .tag(tag); openMessageID = nil
         case .conversation: selection = .directMessages(startWith: nil)
+        case .document(let id): openDocumentID = id
         default:
             // Screens that arrive in later phases open on the website for now.
             webFallback = Self.webURL(for: route)

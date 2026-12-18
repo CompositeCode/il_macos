@@ -137,7 +137,8 @@ extension MockInterlinedList {
             let job = MockAccountStore.Job(id: state.ids.next("ex"), created: state.now, isExport: true)
             account.jobs[me, default: []].append(job)
             return MockReply(status: 202, body: ["export_id": .string(job.id), "status": "queued"])
-                .with(event: "export.ready", data: ["id": .string(job.id)])
+                .with(event: "export.ready", data: ["export_id": .string(job.id), "url": .string("https://mock-exports.invalid/\(job.id).zip"),
+                                                   "expires_at": state.iso(state.now.addingTimeInterval(86400)), "bytes": 1024])
         case "getExports":
             return .ok(["data": .array((account.jobs[me] ?? []).filter(\.isExport).map(jobJSON))])
         case "getExportsId", "getImportsId":
@@ -148,7 +149,7 @@ extension MockInterlinedList {
             let job = MockAccountStore.Job(id: state.ids.next("im"), status: "done", created: state.now, isExport: false)
             account.jobs[me, default: []].append(job)
             return MockReply(status: 202, body: ["import_id": .string(job.id), "status": "queued"])
-                .with(event: "import.done", data: ["id": .string(job.id)])
+                .with(event: "import.done", data: ["import_id": .string(job.id), "status": "done"])
         case "getBlog":
             return .ok(["data": .array([blogPostJSON(official: true)]), "page": ["next_cursor": nil, "has_more": false]])
         case "getUsersIdBlog":
