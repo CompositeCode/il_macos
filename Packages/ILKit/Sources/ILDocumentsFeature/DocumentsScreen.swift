@@ -178,6 +178,7 @@ public struct DocumentsScreen: View {
             if route.contains("/doc"), let id = route.split(separator: "/").last { openDocument?(String(id)) }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel("Documents")
         .accessibilityIdentifier("documents-screen")
     }
 

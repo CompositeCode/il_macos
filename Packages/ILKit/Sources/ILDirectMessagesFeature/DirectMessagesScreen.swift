@@ -54,6 +54,7 @@ public struct DirectMessagesScreen: View {
         }
         .onDisappear { list.detach() }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel("Direct Messages")
         .accessibilityIdentifier("dm-screen")
     }
 
