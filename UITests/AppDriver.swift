@@ -17,7 +17,8 @@ extension XCTestCase {
     func launchApp() -> XCUIApplication {
         let app = XCUIApplication()
         // Don't pass -ApplePersistenceIgnoreState: on macOS 26 the app then opens no window at all.
-        app.launchArguments = ["-ILMockAPI"]
+        // -ILUITesting keeps system AutoFill from covering the window and swallowing the next click.
+        app.launchArguments = ["-ILMockAPI", "-ILUITesting"]
         app.launch()
         app.activate()
         return app

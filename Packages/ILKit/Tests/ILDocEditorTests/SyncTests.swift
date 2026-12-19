@@ -52,9 +52,8 @@ struct SyncTests {
         }
         bridge.textView.insertNewline(nil)
         #expect(sync.status == .saving)
-        try await Task.sleep(for: .milliseconds(120))
+        #expect(await eventually { sync.status == .saved })
         await settle()
-        #expect(sync.status == .saved)
         #expect(mock.postedYjsUpdates(documentID: id).count == 1, "four edits within the batch interval are one POST")
         #expect(try serverTree(id) == bridge.tree)
         #expect(sync.watermark > 0)
@@ -102,7 +101,7 @@ struct SyncTests {
         api.failNextPosts = 1
         bridge.select(NSRange(location: 0, length: 0))
         bridge.textView.insertText("Offline ", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await Task.sleep(for: .milliseconds(60))
+        _ = await eventually { if case .offline = sync.status { true } else { false } }
         await settle()
         if case .offline = sync.status {} else { Issue.record("expected Not yet saved, got \(sync.status)") }
         #expect(sync.status.title == "Not yet saved" && sync.shouldWarnOnClose)
@@ -113,7 +112,7 @@ struct SyncTests {
 
         // Reconnect: realtime.connected → /state reload, then our unsent edit goes up (retry).
         mock.emitDocumentEvent(channel: "", type: "realtime.connected", data: [:])
-        try await Task.sleep(for: .milliseconds(700))
+        _ = await eventually { sync.reloads >= 1 && sync.status == .saved && !sync.hasUnsentChanges }
         await settle()
         #expect(sync.reloads >= 1)
         #expect(sync.status == .saved)
@@ -135,8 +134,7 @@ struct SyncTests {
         api.dropNextPosts = 1 // acknowledged but not stored (the 5xx-after-publish case)
         bridge.select(NSRange(location: 0, length: 0))
         bridge.textView.insertText("Kept ", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await Task.sleep(for: .milliseconds(80))
-        #expect(!sync.hasUnsentChanges)
+        #expect(await eventually { !sync.hasUnsentChanges })
         #expect(try serverTree(id).children[0].textContent == "Welcome")
         await sync.catchUp()
         #expect(try serverTree(id).children[0].textContent == "Kept Welcome")
