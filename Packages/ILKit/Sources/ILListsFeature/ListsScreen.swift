@@ -174,6 +174,8 @@ public struct ListsScreen: View {
         .sendToDropHost { route in
             if route.hasPrefix("/lists/"), let id = route.split(separator: "/").last { open(String(id)) }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Lists")
         .accessibilityIdentifier("lists-screen")
     }
 

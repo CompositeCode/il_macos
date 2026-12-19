@@ -101,7 +101,7 @@ struct OutboxTests {
         // A change that only deletes ("Welcome" → "Welcom").
         bridge.select(NSRange(location: bridge.text.utf16.count > 0 ? (bridge.text as NSString).range(of: "Welcome").location + 7 : 0, length: 0))
         bridge.textView.deleteBackward(nil)
-        try await Task.sleep(for: .milliseconds(80))
+        _ = await eventually { first.status == .offline(YjsDocumentSync.offlineMessage) }
         #expect(first.status == .offline(YjsDocumentSync.offlineMessage))
         #expect(first.status.title == "Not yet saved")
         #expect(first.shouldWarnOnClose)
@@ -118,8 +118,7 @@ struct OutboxTests {
         #expect(second.replayedCount == 3)
         #expect(try reopened.yrs.prosemirrorJSON() == expected, "the unsent edits are back before the editor shows")
         #expect(second.status == .saving)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(second.status == .saved)
+        #expect(await eventually { second.status == .saved })
         #expect(try serverTree(id) == expected)
         #expect(storage.load(account: s.me.id, document: id).isEmpty)
         #expect(!second.hasUnsentChanges)
@@ -142,8 +141,7 @@ struct OutboxTests {
         let bridge = try DocumentModelBridge(document: try await online.open())
         bridge.select(NSRange(location: 0, length: 0))
         bridge.textView.insertText("Saved ", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await Task.sleep(for: .milliseconds(80))
-        #expect(online.status == .saved)
+        #expect(await eventually { online.status == .saved })
         #expect(storage.load(account: s.me.id, document: id).isEmpty, "acknowledged entries leave the outbox")
         let posts = mock.postedYjsUpdates(documentID: id).count
 
