@@ -53,6 +53,7 @@ public struct DirectMessagesScreen: View {
             if let startWith { await start(with: startWith) }
         }
         .onDisappear { list.detach() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dm-screen")
     }
 

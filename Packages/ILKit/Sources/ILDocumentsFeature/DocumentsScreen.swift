@@ -177,6 +177,7 @@ public struct DocumentsScreen: View {
             // After sending into a document, Open shows it.
             if route.contains("/doc"), let id = route.split(separator: "/").last { openDocument?(String(id)) }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("documents-screen")
     }
 
