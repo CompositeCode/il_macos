@@ -1,5 +1,7 @@
 # il_macos
 
+[![CI](https://github.com/CompositeCode/il_macos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CompositeCode/il_macos/actions/workflows/ci.yml) ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white) ![macOS 15.0+](https://img.shields.io/badge/macOS-15.0%2B-000000?logo=apple&logoColor=white) [![Last commit](https://img.shields.io/github/last-commit/CompositeCode/il_macos)](https://github.com/CompositeCode/il_macos/commits/main) [![Open issues](https://img.shields.io/github/issues/CompositeCode/il_macos)](https://github.com/CompositeCode/il_macos/issues)
+
 A native macOS client for [InterlinedList](https://interlinedlist.com): Messages, Documents and Lists with full create, edit and delete support, plus Direct messages, People, Notifications, a read-only Blog reader and the complete Settings area.
 
 See [SPECIFICATION.md](SPECIFICATION.md) for the full specification and delivery plan, and [decisions.md](decisions.md) for decisions made and still open.
